@@ -1,0 +1,55 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  model-init:
+    image: curlimages/curl:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: >
+      sh -c "echo 'Pulling model ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}...' &&
+      curl -s -X POST http://ollama:11434/api/pull
+      -d '{\"name\":\"${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}\"}' &&
+      echo 'Model ready.'"
+    restart: "no"
+
+  lua-sandbox:
+    build: ./lua-sandbox
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    profiles:
+      - full
+
+  agent:
+    build: ./agent
+    ports:
+      - "8080:8080"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      SANDBOX_HOST: http://lua-sandbox:8081
+      MODEL_NAME: ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}
+    depends_on:
+      ollama:
+        condition: service_healthy
+      model-init:
+        condition: service_completed_successfully
+    profiles:
+      - full
+
+volumes:
+  ollama_data:

@@ -1,0 +1,149 @@
+[
+  {
+    "id": 1,
+    "title": "Последний элемент массива",
+    "prompt": "Из полученного списка email получи последний.",
+    "expected_code": "return wf.vars.emails[#wf.vars.emails]",
+    "context": {
+      "wf": {
+        "vars": {
+          "emails": [
+            "user1@example.com",
+            "user2@example.com",
+            "user3@example.com"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 2,
+    "title": "Счётчик попыток",
+    "prompt": "Увеличивай значение переменной try_count_n на каждой итерации",
+    "expected_code": "return wf.vars.try_count_n + 1",
+    "context": {
+      "wf": {
+        "vars": {
+          "try_count_n": 3
+        }
+      }
+    }
+  },
+  {
+    "id": 3,
+    "title": "Очистка значений в переменных",
+    "prompt": "Для полученных данных из предыдущего REST запроса очисти значения переменных ID, ENTITY_ID, CALL",
+    "expected_code": "result = wf.vars.RESTbody.result\nfor _, filteredEntry in pairs(result) do\n    for key, value in pairs(filteredEntry) do\n        if key ~= \"ID\" and key ~= \"ENTITY_ID\" and key ~= \"CALL\" then\n            filteredEntry[key] = nil\n        end\n    end\nend\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "RESTbody": {
+            "result": [
+              {
+                "ID": 123,
+                "ENTITY_ID": 456,
+                "CALL": "example_call_1",
+                "OTHER_KEY_1": "value1",
+                "OTHER_KEY_2": "value2"
+              },
+              {
+                "ID": 789,
+                "ENTITY_ID": 101,
+                "CALL": "example_call_2",
+                "EXTRA_KEY_1": "value3",
+                "EXTRA_KEY_2": "value4"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 4,
+    "title": "Приведение времени к ISO 8601",
+    "prompt": "Преобразуй время из формата 'YYYYMMDD' и 'HHMMSS' в строку в формате ISO 8601 с использованием Lua.",
+    "expected_code": "DATUM = wf.vars.json.IDOC.ZCDF_HEAD.DATUM\nTIME = wf.vars.json.IDOC.ZCDF_HEAD.TIME\n\nlocal function safe_sub(str, start, finish)\n    local s = string.sub(str, start, math.min(finish, #str))\n    return s ~= \"\" and s or \"00\"\nend\n\nyear = safe_sub(DATUM, 1, 4)\nmonth = safe_sub(DATUM, 5, 6)\nday = safe_sub(DATUM, 7, 8)\nhour = safe_sub(TIME, 1, 2)\nminute = safe_sub(TIME, 3, 4)\nsecond = safe_sub(TIME, 5, 6)\n\niso_date = string.format(\n    '%s-%s-%sT%s:%s:%s.00000Z',\n    year, month, day,\n    hour, minute, second\n)\n\nreturn iso_date",
+    "context": {
+      "wf": {
+        "vars": {
+          "json": {
+            "IDOC": {
+              "ZCDF_HEAD": {
+                "DELIVERY": "123456789",
+                "SUBJECT": "Order Confirmation",
+                "DATUM": "20231015",
+                "TIME": "153000",
+                "STATUS": "Confirmed",
+                "ROUTE": "Route 66",
+                "ROUTE_TXT": "Main Distribution Route",
+                "ZCDF_PACKAGES": []
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 5,
+    "title": "Проверка типа данных (ensureArray)",
+    "prompt": "Как преобразовать структуру данных так, чтобы все элементы items в ZCDF_PACKAGES всегда были представлены в виде массивов, даже если они изначально не являются массивами",
+    "expected_code": "function ensureArray(t)\n    if type(t) ~= \"table\" then\n        return {t}\n    end\n    local isArray = true\n    for k, v in pairs(t) do\n        if type(k) ~= \"number\" or math.floor(k) ~= k then\n            isArray = false\n            break\n        end\n    end\n    return isArray and t or {t}\nend\n\nfunction ensureAllItemsAreArrays(objectsArray)\n    if type(objectsArray) ~= \"table\" then\n        return objectsArray\n    end\n    for _, obj in ipairs(objectsArray) do\n        if type(obj) == \"table\" and obj.items then\n            obj.items = ensureArray(obj.items)\n        end\n    end\n    return objectsArray\nend\n\nreturn ensureAllItemsAreArrays(wf.vars.json.IDOC.ZCDF_HEAD.ZCDF_PACKAGES)",
+    "context": {
+      "wf": {
+        "vars": {
+          "json": {
+            "IDOC": {
+              "ZCDF_HEAD": {
+                "ZCDF_PACKAGES": [
+                  { "items": [{"sku": "A"}, {"sku": "B"}] },
+                  { "items": {"sku": "C"} }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 6,
+    "title": "Фильтрация элементов массива",
+    "prompt": "Отфильтруй элементы из массива, чтобы включить только те, у которых есть значения в полях Discount или Markdown.",
+    "expected_code": "local result = _utils.array.new()\nlocal items = wf.vars.parsedCsv\n\nfor _, item in ipairs(items) do\n    if (item.Discount ~= \"\" and item.Discount ~= nil) or (item.Markdown ~= \"\" and item.Markdown ~= nil) then\n        table.insert(result, item)\n    end\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "parsedCsv": [
+            { "SKU": "A001", "Discount": "10%", "Markdown": "" },
+            { "SKU": "A002", "Discount": "", "Markdown": "5%" },
+            { "SKU": "A003", "Discount": null, "Markdown": null },
+            { "SKU": "A004", "Discount": "", "Markdown": "" }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 7,
+    "title": "Дополнение существующего кода",
+    "prompt": "Добавь переменную с квадратом числа",
+    "expected_code": "local n = tonumber('5')\nreturn n * n",
+    "context": {},
+    "note": "Задача на дополнение: к существующему lua{return tonumber('5')}lua добавить поле squared"
+  },
+  {
+    "id": 8,
+    "title": "Конвертация времени в Unix timestamp",
+    "prompt": "Конвертируй время в переменной recallTime в unix-формат.",
+    "expected_code": "local iso_time = wf.initVariables.recallTime\nlocal days_in_month = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}\n\nif not iso_time or not iso_time:match(\"^%d%d%d%d%-%d%d%-%d%dT\") then\n    return nil\nend\n\nlocal function is_leap_year(year)\n    return (year % 4 == 0 and year % 100 ~= 0) or (year % 400 == 0)\nend\n\nlocal function days_since_epoch(year, month, day)\n    local days = 0\n    for y = 1970, year - 1 do\n        days = days + (is_leap_year(y) and 366 or 365)\n    end\n    for m = 1, month - 1 do\n        days = days + days_in_month[m]\n        if m == 2 and is_leap_year(year) then\n            days = days + 1\n        end\n    end\n    days = days + (day - 1)\n    return days\nend\n\nlocal function parse_iso8601_to_epoch(iso_str)\n    if not iso_str then\n        error(\"Дата не задана (nil)\")\n    end\n    local year, month, day, hour, min, sec, ms, offset_sign, offset_hour, offset_min =\n        iso_str:match(\"(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)%.(%d+)([+-])(%d+):(%d+)\")\n    if not year then\n        year, month, day, hour, min, sec, offset_sign, offset_hour, offset_min =\n            iso_str:match(\"(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)([+-])(%d+):(%d+)\")\n        ms = 0\n    end\n    if not year then\n        error(\"Невозможно разобрать дату: \" .. tostring(iso_str))\n    end\n    year = tonumber(year); month = tonumber(month); day = tonumber(day)\n    hour = tonumber(hour); min = tonumber(min); sec = tonumber(sec)\n    ms = tonumber(ms) or 0\n    offset_hour = tonumber(offset_hour); offset_min = tonumber(offset_min)\n    local total_days = days_since_epoch(year, month, day)\n    local total_seconds = total_days * 86400 + hour * 3600 + min * 60 + sec\n    local offset_seconds = offset_hour * 3600 + offset_min * 60\n    if offset_sign == \"-\" then\n        offset_seconds = -offset_seconds\n    end\n    return total_seconds - offset_seconds\nend\n\nlocal epoch_seconds = parse_iso8601_to_epoch(iso_time)\nreturn epoch_seconds",
+    "context": {
+      "wf": {
+        "initVariables": {
+          "recallTime": "2023-10-15T15:30:00+00:00"
+        }
+      }
+    }
+  }
+]

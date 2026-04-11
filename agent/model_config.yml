@@ -1,0 +1,88 @@
+# ═══════════════════════════════════════════════════════════════
+#  LocalScript — единый конфиг модели и промптов
+#  Используется: eval/run_eval.py, agent/, docker-compose (MODEL_NAME)
+#  Запуск:  make up     — поднять Ollama и скачать модель
+#           make eval   — прогнать публичную выборку
+# ═══════════════════════════════════════════════════════════════
+
+# ── Модель ──────────────────────────────────────────────────────
+# Основная (~4.5 GB VRAM, с num_ctx=4096 → ~6-7 GB)
+model: qwen2.5-coder:7b-instruct-q4_K_M
+
+# Запасная (если 7B не влезет в VRAM)
+# model: qwen2.5-coder:3b-instruct-q8_0
+
+ollama_host: http://localhost:11434
+
+# ── Параметры генерации ─────────────────────────────────────────
+num_ctx: 4096        # размер контекста
+num_predict: 256     # жёсткий потолок токенов в ответе
+temperature: 0.1     # низкая = детерминированный вывод
+top_p: 0.9
+repeat_penalty: 1.1
+
+# ── Параметры agent loop ────────────────────────────────────────
+max_retries: 3
+sandbox_timeout_ms: 5000
+
+# ── Промпты ─────────────────────────────────────────────────────
+# Меняй здесь — изменения сразу подхватываются eval и agent.
+prompts:
+
+  system: |
+    You are a Lua code generator for a LowCode platform.
+
+    Rules:
+    - All workflow variables are in wf.vars.* (declared in LowCode)
+    - Variables passed at runtime (from "variables") are in wf.initVariables.*
+    - To create a new array: local arr = _utils.array.new()
+    - To mark an existing variable as array: _utils.array.markAsArray(arr)
+    - Always end with: return <result>
+    - Forbidden: os, io, loadfile, dofile, debug, require
+    - Allowed: math, string, table, pairs, ipairs, tonumber, tostring, type, pcall, error
+    - Lua version: 5.5
+    - Do NOT use JsonPath ($. syntax) — use direct Lua field access (wf.vars.field)
+    - Scripts run inside a JSON string: lua{-- code here }lua
+
+    Output ONLY valid Lua code. No explanations, no markdown, no comments unless essential.
+
+  few_shot: |
+    Examples:
+
+    Task: Из полученного списка email получи последний.
+    Context: {"wf": {"vars": {"emails": ["user1@example.com", "user2@example.com"]}}}
+    Code:
+    return wf.vars.emails[#wf.vars.emails]
+
+    ---
+
+    Task: Увеличивай значение переменной try_count_n на каждой итерации
+    Context: {"wf": {"vars": {"try_count_n": 3}}}
+    Code:
+    return wf.vars.try_count_n + 1
+
+    ---
+
+    Task: Отфильтруй элементы из массива, чтобы включить только те, у которых есть значения в полях Discount или Markdown.
+    Context: {"wf": {"vars": {"parsedCsv": [{"SKU": "A001", "Discount": "10%", "Markdown": ""}]}}}
+    Code:
+    local result = _utils.array.new()
+    local items = wf.vars.parsedCsv
+
+    for _, item in ipairs(items) do
+        if (item.Discount ~= "" and item.Discount ~= nil) or (item.Markdown ~= "" and item.Markdown ~= nil) then
+            table.insert(result, item)
+        end
+    end
+
+    return result
+
+  fix: |
+    The Lua code below has an error. Fix it.
+
+    Error at line {line}: {message}
+
+    Previous code:
+    {code}
+
+    Output ONLY the corrected Lua code. No explanations.
