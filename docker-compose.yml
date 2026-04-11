@@ -24,7 +24,7 @@ services:
     restart: "no"
 
   lua-sandbox:
-    build: ./lua-sandbox
+    build: ./luasandbox
     ports:
       - "8081:8081"
     healthcheck:
