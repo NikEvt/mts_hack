@@ -13,7 +13,6 @@ import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
 import org.luaj.vm2.Varargs;
 import org.luaj.vm2.lib.OneArgFunction;
-import org.luaj.vm2.lib.VarArgFunction;
 import org.luaj.vm2.lib.ZeroArgFunction;
 import org.luaj.vm2.lib.jse.JsePlatform;
 import org.springframework.stereotype.Service;
@@ -306,27 +305,44 @@ public class LuaExecutorService {
     // -------------------------------------------------------------------------
 
     private LuaValue javaToLua(Object v) {
-        if (v == null) return LuaValue.NIL;
-        if (v instanceof String) return LuaValue.valueOf((String) v);
-        if (v instanceof Boolean) return LuaValue.valueOf((Boolean) v);
-        if (v instanceof Integer) return LuaValue.valueOf((Integer) v);
-        if (v instanceof Long) return LuaValue.valueOf((double) (Long) v);
-        if (v instanceof Double) return LuaValue.valueOf((Double) v);
-        if (v instanceof Float) return LuaValue.valueOf(((Float) v).doubleValue());
-        if (v instanceof List) {
-            LuaTable t = new LuaTable();
-            List<?> list = (List<?>) v;
-            for (int i = 0; i < list.size(); i++) {
-                t.set(i + 1, javaToLua(list.get(i)));
+        switch (v) {
+            case null -> {
+                return LuaValue.NIL;
             }
-            return t;
-        }
-        if (v instanceof Map) {
-            LuaTable t = new LuaTable();
-            for (Map.Entry<?, ?> e : ((Map<?, ?>) v).entrySet()) {
-                t.set(javaToLua(e.getKey()), javaToLua(e.getValue()));
+            case String s -> {
+                return LuaValue.valueOf(s);
             }
-            return t;
+            case Boolean b -> {
+                return LuaValue.valueOf(b);
+            }
+            case Integer integer -> {
+                return LuaValue.valueOf(integer);
+            }
+            case Long l -> {
+                return LuaValue.valueOf((double) l);
+            }
+            case Double aDouble -> {
+                return LuaValue.valueOf(aDouble);
+            }
+            case Float aFloat -> {
+                return LuaValue.valueOf(aFloat.doubleValue());
+            }
+            case List list -> {
+                LuaTable t = new LuaTable();
+                for (int i = 0; i < list.size(); i++) {
+                    t.set(i + 1, javaToLua(list.get(i)));
+                }
+                return t;
+            }
+            case Map map -> {
+                LuaTable t = new LuaTable();
+                for (Object e : map.entrySet()) {
+                    t.set(javaToLua(e), javaToLua(e));
+                }
+                return t;
+            }
+            default -> {
+            }
         }
         return LuaValue.valueOf(v.toString());
     }
