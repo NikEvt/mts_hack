@@ -11,18 +11,39 @@ services:
       timeout: 5s
       retries: 5
 
+  # Скачивает модель один раз при первом запуске.
+  # stream:false — Ollama возвращает один JSON после завершения загрузки,
+  #               а не поток NDJSON-строк. Таймаут 1800 с (30 мин) для GGUF.
+  # List-формат entrypoint: sh и -c — отдельные аргументы; так кавычки
+  # не ломаются при YAML-обработке многострочных scalar'ов.
   model-init:
     image: curlimages/curl:latest
     depends_on:
       ollama:
         condition: service_healthy
-    entrypoint: >
-      sh -c "echo 'Pulling model ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}...' &&
-      curl -s -X POST http://ollama:11434/api/pull
-      -d '{\"name\":\"${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}\"}' &&
-      echo 'Model ready.'"
+    entrypoint:
+      - sh
+      - -c
+      - "curl -sf --max-time 1800 -X POST http://ollama:11434/api/pull -H 'Content-Type: application/json' -d '{\"name\":\"${MODEL_NAME}\",\"stream\":false}'"
     restart: "no"
 
+  agent:
+    build: ./agent
+    ports:
+      - "8080:8080"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      SANDBOX_HOST: http://lua-sandbox:8081
+      MODEL_NAME: ${MODEL_NAME}
+    depends_on:
+      ollama:
+        condition: service_healthy
+      model-init:
+        condition: service_completed_successfully
+
+  # lua-sandbox подключается отдельно, когда будет готова.
+  # Агент работает без неё (graceful degradation): валидация пропускается,
+  # код всё равно генерируется и возвращается.
   lua-sandbox:
     build: ./lua-sandbox
     ports:
@@ -32,22 +53,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 3
-    profiles:
-      - full
-
-  agent:
-    build: ./agent
-    ports:
-      - "8080:8080"
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-      SANDBOX_HOST: http://lua-sandbox:8081
-      MODEL_NAME: ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}
-    depends_on:
-      ollama:
-        condition: service_healthy
-      model-init:
-        condition: service_completed_successfully
     profiles:
       - full
 

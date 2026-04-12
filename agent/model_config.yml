@@ -7,7 +7,7 @@
 
 # ── Модель ──────────────────────────────────────────────────────
 # Основная (~4.5 GB VRAM, с num_ctx=4096 → ~6-7 GB)
-model: qwen2.5-coder:7b-instruct-q4_K_M
+model: hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L
 
 # Запасная (если 7B не влезет в VRAM)
 # model: qwen2.5-coder:3b-instruct-q8_0

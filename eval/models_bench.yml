@@ -1,0 +1,16 @@
+# ═══════════════════════════════════════════════════════════════
+#  Список моделей для bench-прогона (eval/run_eval.py --bench)
+#
+#  Требования (из docs/requirements.md):
+#    - Запуск через Ollama локально
+#    - Полное выполнение на GPU (без CPU offload)
+#    - Пиковое потребление VRAM ≤ 8.0 GB (num_ctx=4096)
+#    - Квантизация разрешена
+# ═══════════════════════════════════════════════════════════════
+
+models:
+  - name: hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L
+    vram_estimate_gb: 6.0
+    note: "bartowski GGUF Q6_K_L с HuggingFace; выше качество чем q4, влезает в 8 GB"
+
+
