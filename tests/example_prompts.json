@@ -1,0 +1,929 @@
+[
+  {
+    "id": 1,
+    "title": "Первый элемент массива",
+    "prompt": "Верни первый элемент из списка emails.",
+    "expected_code": "return wf.vars.emails[1]",
+    "context": {
+      "wf": {
+        "vars": {
+          "emails": [
+            "first@example.com",
+            "second@example.com",
+            "third@example.com"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 2,
+    "title": "Последний элемент массива с защитой",
+    "prompt": "Верни последний email. Если массив пустой или некорректный, верни nil.",
+    "expected_code": "local emails = wf.vars.emails\nif type(emails) ~= \"table\" or #emails == 0 then\n    return nil\nend\nreturn emails[#emails]",
+    "context": {
+      "wf": {
+        "vars": {
+          "emails": [
+            "alpha@example.com",
+            "beta@example.com"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 3,
+    "title": "Количество элементов массива",
+    "prompt": "Посчитай, сколько идентификаторов заказов находится в orderIds.",
+    "expected_code": "return #wf.vars.orderIds",
+    "context": {
+      "wf": {
+        "vars": {
+          "orderIds": [
+            101,
+            102,
+            103,
+            104
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 4,
+    "title": "Сумма числовых значений",
+    "prompt": "Просуммируй значения массива amounts, игнорируя нечисловые значения.",
+    "expected_code": "local sum = 0\nfor _, value in ipairs(wf.vars.amounts) do\n    sum = sum + (tonumber(value) or 0)\nend\nreturn sum",
+    "context": {
+      "wf": {
+        "vars": {
+          "amounts": [
+            100,
+            "20.5",
+            null,
+            "x",
+            -5
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 5,
+    "title": "Среднее значение",
+    "prompt": "Вычисли среднее по массиву amounts. Если массив пустой, верни 0.",
+    "expected_code": "local amounts = wf.vars.amounts\nif type(amounts) ~= \"table\" or #amounts == 0 then\n    return 0\nend\n\nlocal sum = 0\nfor _, value in ipairs(amounts) do\n    sum = sum + (tonumber(value) or 0)\nend\n\nreturn sum / #amounts",
+    "context": {
+      "wf": {
+        "vars": {
+          "amounts": [
+            10,
+            20,
+            30,
+            40
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 6,
+    "title": "Поиск товара с максимальной ценой",
+    "prompt": "Найди товар с максимальной ценой в массиве products и верни весь объект.",
+    "expected_code": "local maxProduct = nil\n\nfor _, product in ipairs(wf.vars.products) do\n    local price = tonumber(product.price) or 0\n    if not maxProduct or price > (tonumber(maxProduct.price) or 0) then\n        maxProduct = product\n    end\nend\n\nreturn maxProduct",
+    "context": {
+      "wf": {
+        "vars": {
+          "products": [
+            {
+              "sku": "A1",
+              "price": "120.50"
+            },
+            {
+              "sku": "B2",
+              "price": "88"
+            },
+            {
+              "sku": "C3",
+              "price": "130"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 7,
+    "title": "Фильтрация активных пользователей",
+    "prompt": "Оставь в users только активных пользователей с active = true.",
+    "expected_code": "local result = {}\n\nfor _, user in ipairs(wf.vars.users) do\n    if user.active == true then\n        table.insert(result, user)\n    end\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "users": [
+            {
+              "id": 1,
+              "active": true
+            },
+            {
+              "id": 2,
+              "active": false
+            },
+            {
+              "id": 3,
+              "active": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 8,
+    "title": "Нормализация email",
+    "prompt": "Приведи каждый email к нижнему регистру и убери пробелы по краям.",
+    "expected_code": "local result = {}\n\nfor _, email in ipairs(wf.vars.emails) do\n    local normalized = string.lower((email or \"\"):match(\"^%s*(.-)%s*$\"))\n    table.insert(result, normalized)\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "emails": [
+            "  USER1@EXAMPLE.COM",
+            "User2@Test.RU  ",
+            "ADMIN@MTS.RU"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 9,
+    "title": "Удаление дубликатов",
+    "prompt": "Верни массив tags без повторов, сохранив порядок первого появления.",
+    "expected_code": "local seen = {}\nlocal result = {}\n\nfor _, tag in ipairs(wf.vars.tags) do\n    if tag ~= nil and not seen[tag] then\n        seen[tag] = true\n        table.insert(result, tag)\n    end\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "tags": [
+            "new",
+            "sale",
+            "new",
+            "vip",
+            "sale"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 10,
+    "title": "Склейка вложенных массивов",
+    "prompt": "Преобразуй chunks вида [[...],[...]] в один плоский массив.",
+    "expected_code": "local result = {}\n\nfor _, chunk in ipairs(wf.vars.chunks) do\n    if type(chunk) == \"table\" then\n        for _, value in ipairs(chunk) do\n            table.insert(result, value)\n        end\n    end\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "chunks": [
+            [
+              1,
+              2
+            ],
+            [
+              3
+            ],
+            [
+              4,
+              5
+            ],
+            "skip",
+            []
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 11,
+    "title": "Сборка полного имени",
+    "prompt": "Собери fullName из firstName и lastName, убрав лишние пробелы.",
+    "expected_code": "local first = (wf.vars.firstName or \"\"):match(\"^%s*(.-)%s*$\")\nlocal last = (wf.vars.lastName or \"\"):match(\"^%s*(.-)%s*$\")\nlocal full = (first .. \" \" .. last):match(\"^%s*(.-)%s*$\")\nreturn full",
+    "context": {
+      "wf": {
+        "vars": {
+          "firstName": "Ivan",
+          "lastName": "Petrov"
+        }
+      }
+    }
+  },
+  {
+    "id": 12,
+    "title": "Извлечение домена email",
+    "prompt": "Из email получи доменную часть после символа @.",
+    "expected_code": "local email = wf.vars.email or \"\"\nreturn email:match(\"@([^@]+)$\")",
+    "context": {
+      "wf": {
+        "vars": {
+          "email": "user.name+tag@example.org"
+        }
+      }
+    }
+  },
+  {
+    "id": 13,
+    "title": "Маскирование телефона",
+    "prompt": "Оставь в номере только последние 4 цифры, остальные замаскируй символом *.",
+    "expected_code": "local digits = (wf.vars.phone or \"\"):gsub(\"%D\", \"\")\n\nif #digits <= 4 then\n    return digits\nend\n\nreturn string.rep(\"*\", #digits - 4) .. digits:sub(-4)",
+    "context": {
+      "wf": {
+        "vars": {
+          "phone": "+7 (999) 123-45-67"
+        }
+      }
+    }
+  },
+  {
+    "id": 14,
+    "title": "Формирование slug",
+    "prompt": "Преобразуй title в slug: нижний регистр, пробелы в _, убрать спецсимволы.",
+    "expected_code": "local slug = string.lower(wf.vars.title or \"\")\nslug = slug:gsub(\"%s+\", \"_\")\nslug = slug:gsub(\"[^%w_]\", \"\")\nreturn slug",
+    "context": {
+      "wf": {
+        "vars": {
+          "title": "Hello, MTS Hack 2026!"
+        }
+      }
+    }
+  },
+  {
+    "id": 15,
+    "title": "Разбиение строки по разделителю",
+    "prompt": "Раздели csvLine по символу ; и верни массив очищенных значений.",
+    "expected_code": "local result = {}\nlocal source = wf.vars.csvLine or \"\"\n\nfor part in string.gmatch(source, \"([^;]+)\") do\n    table.insert(result, part:match(\"^%s*(.-)%s*$\"))\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "csvLine": "A; B;C ; D"
+        }
+      }
+    }
+  },
+  {
+    "id": 16,
+    "title": "Проверка подстроки без учёта регистра",
+    "prompt": "Проверь, содержит ли text подстроку query без учёта регистра.",
+    "expected_code": "local haystack = string.lower(wf.vars.text or \"\")\nlocal needle = string.lower(wf.vars.query or \"\")\nreturn string.find(haystack, needle, 1, true) ~= nil",
+    "context": {
+      "wf": {
+        "vars": {
+          "text": "Database connection error",
+          "query": "db"
+        }
+      }
+    }
+  },
+  {
+    "id": 17,
+    "title": "Сборка адреса",
+    "prompt": "Собери адрес в формате 'street, city, zip', пропуская пустые части.",
+    "expected_code": "local parts = {}\n\nif wf.vars.street and wf.vars.street ~= \"\" then\n    table.insert(parts, wf.vars.street)\nend\nif wf.vars.city and wf.vars.city ~= \"\" then\n    table.insert(parts, wf.vars.city)\nend\nif wf.vars.zip and wf.vars.zip ~= \"\" then\n    table.insert(parts, wf.vars.zip)\nend\n\nreturn table.concat(parts, \", \")",
+    "context": {
+      "wf": {
+        "vars": {
+          "street": "Tverskaya 7",
+          "city": "Moscow",
+          "zip": "125009"
+        }
+      }
+    }
+  },
+  {
+    "id": 18,
+    "title": "Подсчёт слов",
+    "prompt": "Посчитай количество слов в строке text.",
+    "expected_code": "local text = wf.vars.text or \"\"\nlocal count = 0\n\nfor _ in text:gmatch(\"%S+\") do\n    count = count + 1\nend\n\nreturn count",
+    "context": {
+      "wf": {
+        "vars": {
+          "text": "  one   two\nthree  "
+        }
+      }
+    }
+  },
+  {
+    "id": 19,
+    "title": "Обрезка строки с многоточием",
+    "prompt": "Обрежь text до maxLen символов. Если строка обрезана, добавь ...",
+    "expected_code": "local text = wf.vars.text or \"\"\nlocal maxLen = tonumber(wf.vars.maxLen) or 0\n\nif maxLen <= 0 then\n    return \"\"\nend\nif #text <= maxLen then\n    return text\nend\nif maxLen <= 3 then\n    return text:sub(1, maxLen)\nend\n\nreturn text:sub(1, maxLen - 3) .. \"...\"",
+    "context": {
+      "wf": {
+        "vars": {
+          "text": "Very long string for truncation test",
+          "maxLen": 12
+        }
+      }
+    }
+  },
+  {
+    "id": 20,
+    "title": "Нормализация булевого флага",
+    "prompt": "Преобразуй flag в boolean: Y/YES/TRUE/1 -> true, иначе false.",
+    "expected_code": "local value = string.lower(tostring(wf.vars.flag or \"\"))\n\nif value == \"y\" or value == \"yes\" or value == \"true\" or value == \"1\" then\n    return true\nend\n\nreturn false",
+    "context": {
+      "wf": {
+        "vars": {
+          "flag": "YeS"
+        }
+      }
+    }
+  },
+  {
+    "id": 21,
+    "title": "Формат даты YYYYMMDD -> YYYY-MM-DD",
+    "prompt": "Преобразуй строку date из формата YYYYMMDD в YYYY-MM-DD.",
+    "expected_code": "local raw = tostring(wf.vars.date or \"\")\nlocal y = raw:sub(1, 4)\nlocal m = raw:sub(5, 6)\nlocal d = raw:sub(7, 8)\n\nif #y < 4 or #m < 2 or #d < 2 then\n    return nil\nend\n\nreturn string.format(\"%s-%s-%s\", y, m, d)",
+    "context": {
+      "wf": {
+        "vars": {
+          "date": "20261005"
+        }
+      }
+    }
+  },
+  {
+    "id": 22,
+    "title": "Получение даты из ISO строки",
+    "prompt": "Из timestamp в формате ISO 8601 верни только дату YYYY-MM-DD.",
+    "expected_code": "local iso = wf.vars.timestamp or \"\"\nreturn iso:match(\"^(%d%d%d%d%-%d%d%-%d%d)\")",
+    "context": {
+      "wf": {
+        "vars": {
+          "timestamp": "2026-04-12T09:30:15+03:00"
+        }
+      }
+    }
+  },
+  {
+    "id": 23,
+    "title": "Левое дополнение нулями",
+    "prompt": "Преобразуй orderId в строку из 8 цифр с ведущими нулями.",
+    "expected_code": "local rawId = tostring(wf.vars.orderId or \"\")\nlocal digits = rawId:gsub(\"%D\", \"\")\nreturn string.format(\"%08d\", tonumber(digits) or 0)",
+    "context": {
+      "wf": {
+        "vars": {
+          "orderId": "12345"
+        }
+      }
+    }
+  },
+  {
+    "id": 24,
+    "title": "Минуты в формат HH:MM",
+    "prompt": "Преобразуй totalMinutes в строку формата HH:MM.",
+    "expected_code": "local minutes = tonumber(wf.vars.totalMinutes) or 0\nif minutes < 0 then\n    minutes = 0\nend\n\nlocal h = math.floor(minutes / 60)\nlocal m = minutes % 60\n\nreturn string.format(\"%02d:%02d\", h, m)",
+    "context": {
+      "wf": {
+        "vars": {
+          "totalMinutes": 185
+        }
+      }
+    }
+  },
+  {
+    "id": 25,
+    "title": "Преобразование HH:MM:SS в секунды",
+    "prompt": "Преобразуй строку time формата HH:MM:SS в общее количество секунд.",
+    "expected_code": "local h, m, s = tostring(wf.vars.time or \"\"):match(\"^(%d%d):(%d%d):(%d%d)$\")\nif not h then\n    return nil\nend\n\nreturn tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(s)",
+    "context": {
+      "wf": {
+        "vars": {
+          "time": "02:15:30"
+        }
+      }
+    }
+  },
+  {
+    "id": 26,
+    "title": "Выбор более поздней даты",
+    "prompt": "Сравни dateA и dateB в формате YYYY-MM-DD и верни более позднюю дату.",
+    "expected_code": "local a = wf.vars.dateA\nlocal b = wf.vars.dateB\n\nif not a then\n    return b\nend\nif not b then\n    return a\nend\n\nif a >= b then\n    return a\nend\n\nreturn b",
+    "context": {
+      "wf": {
+        "vars": {
+          "dateA": "2026-01-15",
+          "dateB": "2025-12-31"
+        }
+      }
+    }
+  },
+  {
+    "id": 27,
+    "title": "Поиск последнего timestamp",
+    "prompt": "Из массива timestamps верни самый поздний ISO timestamp.",
+    "expected_code": "local latest = nil\n\nfor _, ts in ipairs(wf.vars.timestamps) do\n    if ts and (not latest or ts > latest) then\n        latest = ts\n    end\nend\n\nreturn latest",
+    "context": {
+      "wf": {
+        "vars": {
+          "timestamps": [
+            "2026-04-10T11:00:00Z",
+            "2026-04-12T10:00:00Z",
+            "2026-04-11T18:30:00Z"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 28,
+    "title": "Формат даты DD.MM.YYYY -> YYYYMMDD",
+    "prompt": "Преобразуй дату формата DD.MM.YYYY в YYYYMMDD.",
+    "expected_code": "local d, m, y = tostring(wf.vars.date or \"\"):match(\"^(%d%d)%.(%d%d)%.(%d%d%d%d)$\")\nif not d then\n    return nil\nend\n\nreturn y .. m .. d",
+    "context": {
+      "wf": {
+        "vars": {
+          "date": "12.04.2026"
+        }
+      }
+    }
+  },
+  {
+    "id": 29,
+    "title": "Разница в днях между датами",
+    "prompt": "Посчитай количество дней между startDate и endDate в формате YYYY-MM-DD.",
+    "expected_code": "local function parseDate(raw)\n    local y, m, d = tostring(raw or \"\"):match(\"^(%d%d%d%d)%-(%d%d)%-(%d%d)$\")\n    if not y then\n        return nil\n    end\n\n    return os.time({\n        year = tonumber(y),\n        month = tonumber(m),\n        day = tonumber(d),\n        hour = 0,\n        min = 0,\n        sec = 0,\n    })\nend\n\nlocal startTs = parseDate(wf.vars.startDate)\nlocal endTs = parseDate(wf.vars.endDate)\n\nif not startTs or not endTs then\n    return nil\nend\n\nreturn math.floor((endTs - startTs) / 86400)",
+    "context": {
+      "wf": {
+        "vars": {
+          "startDate": "2026-04-01",
+          "endDate": "2026-04-12"
+        }
+      }
+    }
+  },
+  {
+    "id": 30,
+    "title": "Добавление дней к дате",
+    "prompt": "Прибавь daysToAdd к date в формате YYYY-MM-DD и верни новую дату в том же формате.",
+    "expected_code": "local y, m, d = tostring(wf.vars.date or \"\"):match(\"^(%d%d%d%d)%-(%d%d)%-(%d%d)$\")\nif not y then\n    return nil\nend\n\nlocal delta = tonumber(wf.vars.daysToAdd) or 0\nlocal ts = os.time({\n    year = tonumber(y),\n    month = tonumber(m),\n    day = tonumber(d),\n    hour = 0,\n    min = 0,\n    sec = 0,\n}) + delta * 86400\n\nreturn os.date(\"!%Y-%m-%d\", ts)",
+    "context": {
+      "wf": {
+        "vars": {
+          "date": "2026-12-30",
+          "daysToAdd": 5
+        }
+      }
+    }
+  },
+  {
+    "id": 31,
+    "title": "Выборка нужных полей",
+    "prompt": "Для каждого объекта rows оставь только ключи ID, NAME и STATUS.",
+    "expected_code": "local result = {}\n\nfor _, row in ipairs(wf.vars.rows) do\n    table.insert(result, {\n        ID = row.ID,\n        NAME = row.NAME,\n        STATUS = row.STATUS,\n    })\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "rows": [
+            {
+              "ID": 1,
+              "NAME": "A",
+              "STATUS": "NEW",
+              "EXTRA": "x"
+            },
+            {
+              "ID": 2,
+              "NAME": "B",
+              "STATUS": "DONE",
+              "META": 123
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 32,
+    "title": "Переименование ключей",
+    "prompt": "Преобразуй массив orders: order_id -> orderId, customer_id -> customerId, total_amount -> total.",
+    "expected_code": "local result = {}\n\nfor _, order in ipairs(wf.vars.orders) do\n    table.insert(result, {\n        orderId = order.order_id,\n        customerId = order.customer_id,\n        total = order.total_amount,\n    })\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "orders": [
+            {
+              "order_id": "o-1",
+              "customer_id": "c-1",
+              "total_amount": 1500
+            },
+            {
+              "order_id": "o-2",
+              "customer_id": "c-2",
+              "total_amount": 990
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 33,
+    "title": "Проверка ensureArray для одного поля",
+    "prompt": "Гарантируй, что payload.items всегда возвращается как массив.",
+    "expected_code": "local value = wf.vars.payload.items\n\nif type(value) ~= \"table\" then\n    return {value}\nend\n\nlocal isArray = true\nfor key, _ in pairs(value) do\n    if type(key) ~= \"number\" then\n        isArray = false\n        break\n    end\nend\n\nif isArray then\n    return value\nend\n\nreturn {value}",
+    "context": {
+      "wf": {
+        "vars": {
+          "payload": {
+            "items": {
+              "sku": "A1",
+              "qty": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 34,
+    "title": "Проверка ensureArray для всех packages.items",
+    "prompt": "Нормализуй packages так, чтобы у каждого объекта поле items было массивом.",
+    "expected_code": "local function ensureArray(t)\n    if type(t) ~= \"table\" then\n        return {t}\n    end\n\n    local isArray = true\n    for key, _ in pairs(t) do\n        if type(key) ~= \"number\" or math.floor(key) ~= key then\n            isArray = false\n            break\n        end\n    end\n\n    if isArray then\n        return t\n    end\n\n    return {t}\nend\n\nlocal packages = wf.vars.packages\nif type(packages) ~= \"table\" then\n    return packages\nend\n\nfor _, packageData in ipairs(packages) do\n    if type(packageData) == \"table\" then\n        packageData.items = ensureArray(packageData.items)\n    end\nend\n\nreturn packages",
+    "context": {
+      "wf": {
+        "vars": {
+          "packages": [
+            {
+              "items": [
+                {
+                  "sku": "A"
+                },
+                {
+                  "sku": "B"
+                }
+              ]
+            },
+            {
+              "items": {
+                "sku": "C"
+              }
+            },
+            {
+              "items": "D"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 35,
+    "title": "Группировка по статусу",
+    "prompt": "Посчитай количество заказов в каждом статусе.",
+    "expected_code": "local counts = {}\n\nfor _, order in ipairs(wf.vars.orders) do\n    local status = order.status or \"UNKNOWN\"\n    counts[status] = (counts[status] or 0) + 1\nend\n\nreturn counts",
+    "context": {
+      "wf": {
+        "vars": {
+          "orders": [
+            {
+              "id": 1,
+              "status": "NEW"
+            },
+            {
+              "id": 2,
+              "status": "NEW"
+            },
+            {
+              "id": 3,
+              "status": "PAID"
+            },
+            {
+              "id": 4,
+              "status": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 36,
+    "title": "Расчёт суммы по строкам",
+    "prompt": "Посчитай итоговую сумму по lines как qty * price для каждой строки.",
+    "expected_code": "local total = 0\n\nfor _, line in ipairs(wf.vars.lines) do\n    local qty = tonumber(line.qty) or 0\n    local price = tonumber(line.price) or 0\n    total = total + qty * price\nend\n\nreturn total",
+    "context": {
+      "wf": {
+        "vars": {
+          "lines": [
+            {
+              "qty": 2,
+              "price": 100
+            },
+            {
+              "qty": "3",
+              "price": "40.5"
+            },
+            {
+              "qty": 1,
+              "price": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 37,
+    "title": "Построение словаря по SKU",
+    "prompt": "Преобразуй массив items в объект, где ключом является sku.",
+    "expected_code": "local bySku = {}\n\nfor _, item in ipairs(wf.vars.items) do\n    if item.sku then\n        bySku[item.sku] = item\n    end\nend\n\nreturn bySku",
+    "context": {
+      "wf": {
+        "vars": {
+          "items": [
+            {
+              "sku": "A1",
+              "name": "Phone"
+            },
+            {
+              "sku": "B2",
+              "name": "Case"
+            },
+            {
+              "sku": "C3",
+              "name": "Cable"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 38,
+    "title": "Объединение массивов по SKU",
+    "prompt": "Объедини inventory и prices по sku и верни массив объектов {sku, stock, price}.",
+    "expected_code": "local priceBySku = {}\n\nfor _, priceRow in ipairs(wf.vars.prices) do\n    priceBySku[priceRow.sku] = priceRow.price\nend\n\nlocal result = {}\n\nfor _, invRow in ipairs(wf.vars.inventory) do\n    table.insert(result, {\n        sku = invRow.sku,\n        stock = invRow.stock,\n        price = priceBySku[invRow.sku],\n    })\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "inventory": [
+            {
+              "sku": "A1",
+              "stock": 10
+            },
+            {
+              "sku": "B2",
+              "stock": 0
+            }
+          ],
+          "prices": [
+            {
+              "sku": "A1",
+              "price": 199.99
+            },
+            {
+              "sku": "B2",
+              "price": 49.5
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 39,
+    "title": "Удаление пустых полей",
+    "prompt": "Из profile удали поля со значениями nil или пустая строка.",
+    "expected_code": "local profile = wf.vars.profile or {}\n\nfor key, value in pairs(profile) do\n    if value == nil or value == \"\" then\n        profile[key] = nil\n    end\nend\n\nreturn profile",
+    "context": {
+      "wf": {
+        "vars": {
+          "profile": {
+            "name": "Olga",
+            "email": "",
+            "phone": null,
+            "city": "Moscow"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 40,
+    "title": "Установка значений по умолчанию",
+    "prompt": "Для config установи дефолты: timeout=30, retries=3, region='ru-central1', если поля не заданы.",
+    "expected_code": "local config = wf.vars.config or {}\n\nif config.timeout == nil then\n    config.timeout = 30\nend\nif config.retries == nil then\n    config.retries = 3\nend\nif config.region == nil or config.region == \"\" then\n    config.region = \"ru-central1\"\nend\n\nreturn config",
+    "context": {
+      "wf": {
+        "vars": {
+          "config": {
+            "timeout": null,
+            "retries": 2,
+            "region": ""
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 41,
+    "title": "Поиск невалидных email",
+    "prompt": "Верни массив email-адресов, которые не проходят базовую валидацию.",
+    "expected_code": "local invalid = {}\n\nfor _, email in ipairs(wf.vars.emails) do\n    if type(email) ~= \"string\" or not email:match(\"^[^@%s]+@[^@%s]+%.[^@%s]+$\") then\n        table.insert(invalid, email)\n    end\nend\n\nreturn invalid",
+    "context": {
+      "wf": {
+        "vars": {
+          "emails": [
+            "valid@example.com",
+            "bad-email",
+            "also@bad",
+            123,
+            "ok@test.ru"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 42,
+    "title": "Валидация обязательных полей пользователя",
+    "prompt": "Проверь user: name обязателен, email должен быть валидным, age должен быть числом. Верни массив ошибок.",
+    "expected_code": "local errors = {}\nlocal user = wf.vars.user or {}\n\nif not user.name or user.name == \"\" then\n    table.insert(errors, \"name is required\")\nend\n\nif not user.email or not user.email:match(\"^[^@%s]+@[^@%s]+%.[^@%s]+$\") then\n    table.insert(errors, \"email is invalid\")\nend\n\nif tonumber(user.age) == nil then\n    table.insert(errors, \"age must be numeric\")\nend\n\nreturn errors",
+    "context": {
+      "wf": {
+        "vars": {
+          "user": {
+            "name": "",
+            "email": "wrong@",
+            "age": "abc"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 43,
+    "title": "Инкремент счётчика с ограничением",
+    "prompt": "Увеличь try_count_n на 1, но не превышай max_retries.",
+    "expected_code": "local current = tonumber(wf.vars.try_count_n) or 0\nlocal maxRetries = tonumber(wf.vars.max_retries) or current\n\nif current + 1 > maxRetries then\n    return maxRetries\nend\n\nreturn current + 1",
+    "context": {
+      "wf": {
+        "vars": {
+          "try_count_n": 4,
+          "max_retries": 5
+        }
+      }
+    }
+  },
+  {
+    "id": 44,
+    "title": "Выбор webhook по окружению",
+    "prompt": "Верни URL webhook в зависимости от env: prod, stage или dev.",
+    "expected_code": "local env = string.lower(wf.vars.env or \"\")\nlocal webhooks = wf.vars.webhooks or {}\n\nif env == \"prod\" then\n    return webhooks.prod\nend\nif env == \"stage\" then\n    return webhooks.stage\nend\n\nreturn webhooks.dev",
+    "context": {
+      "wf": {
+        "vars": {
+          "env": "stage",
+          "webhooks": {
+            "dev": "https://dev.example.com/hook",
+            "stage": "https://stage.example.com/hook",
+            "prod": "https://prod.example.com/hook"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 45,
+    "title": "Применение скидки",
+    "prompt": "Рассчитай финальную цену по price и discountPercent. Ограничь скидку диапазоном 0..100 и округли до 2 знаков.",
+    "expected_code": "local price = tonumber(wf.vars.price) or 0\nlocal discount = tonumber(wf.vars.discountPercent) or 0\n\nif discount < 0 then\n    discount = 0\nend\nif discount > 100 then\n    discount = 100\nend\n\nlocal discounted = price * (1 - discount / 100)\nreturn math.floor(discounted * 100 + 0.5) / 100",
+    "context": {
+      "wf": {
+        "vars": {
+          "price": 1999.99,
+          "discountPercent": 15
+        }
+      }
+    }
+  },
+  {
+    "id": 46,
+    "title": "Сортировка по цене по возрастанию",
+    "prompt": "Отсортируй массив products по price по возрастанию и верни его.",
+    "expected_code": "local products = wf.vars.products\n\ntable.sort(products, function(a, b)\n    return (tonumber(a.price) or 0) < (tonumber(b.price) or 0)\nend)\n\nreturn products",
+    "context": {
+      "wf": {
+        "vars": {
+          "products": [
+            {
+              "sku": "A1",
+              "price": 300
+            },
+            {
+              "sku": "B2",
+              "price": 120
+            },
+            {
+              "sku": "C3",
+              "price": 220
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 47,
+    "title": "Топ N товаров по цене",
+    "prompt": "Верни topN самых дорогих товаров из массива products.",
+    "expected_code": "local products = wf.vars.products\n\ntable.sort(products, function(a, b)\n    return (tonumber(a.price) or 0) > (tonumber(b.price) or 0)\nend)\n\nlocal n = tonumber(wf.vars.topN) or #products\nif n < 0 then\n    n = 0\nend\n\nlocal result = {}\nfor i = 1, math.min(n, #products) do\n    table.insert(result, products[i])\nend\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "topN": 2,
+          "products": [
+            {
+              "sku": "A1",
+              "price": 300
+            },
+            {
+              "sku": "B2",
+              "price": 120
+            },
+            {
+              "sku": "C3",
+              "price": 220
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 48,
+    "title": "Дедупликация событий по eventId",
+    "prompt": "Для каждого eventId оставь только событие с самым поздним timestamp.",
+    "expected_code": "local latestById = {}\n\nfor _, event in ipairs(wf.vars.events) do\n    local id = event.eventId\n    if id then\n        local current = latestById[id]\n        if not current or (event.timestamp or \"\") > (current.timestamp or \"\") then\n            latestById[id] = event\n        end\n    end\nend\n\nlocal result = {}\nfor _, event in pairs(latestById) do\n    table.insert(result, event)\nend\n\ntable.sort(result, function(a, b)\n    return (a.eventId or \"\") < (b.eventId or \"\")\nend)\n\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "events": [
+            {
+              "eventId": "E1",
+              "timestamp": "2026-04-12T09:00:00Z",
+              "value": 10
+            },
+            {
+              "eventId": "E1",
+              "timestamp": "2026-04-12T10:00:00Z",
+              "value": 20
+            },
+            {
+              "eventId": "E2",
+              "timestamp": "2026-04-11T08:00:00Z",
+              "value": 5
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": 49,
+    "title": "Расчёт конверсии",
+    "prompt": "Посчитай conversion rate в процентах: orders / visits * 100. При visits <= 0 верни 0. Округли до 2 знаков.",
+    "expected_code": "local visits = tonumber(wf.vars.visits) or 0\nlocal orders = tonumber(wf.vars.orders) or 0\n\nif visits <= 0 then\n    return 0\nend\n\nlocal rate = (orders / visits) * 100\nreturn math.floor(rate * 100 + 0.5) / 100",
+    "context": {
+      "wf": {
+        "vars": {
+          "visits": 345,
+          "orders": 27
+        }
+      }
+    }
+  },
+  {
+    "id": 50,
+    "title": "Сборка финального payload",
+    "prompt": "Собери итоговый объект payload из user, tags, meta и nowIso.",
+    "expected_code": "local user = wf.vars.user or {}\nlocal meta = wf.vars.meta or {}\n\nreturn {\n    userId = user.id,\n    email = user.email,\n    tags = wf.vars.tags or {},\n    source = meta.source or \"unknown\",\n    createdAt = wf.vars.nowIso,\n    isTest = wf.vars.isTest == true,\n}",
+    "context": {
+      "wf": {
+        "vars": {
+          "user": {
+            "id": "u-77",
+            "email": "user77@example.com"
+          },
+          "tags": [
+            "new",
+            "trial"
+          ],
+          "meta": {
+            "source": "landing"
+          },
+          "nowIso": "2026-04-12T12:00:00Z",
+          "isTest": true
+        }
+      }
+    }
+  }
+]
