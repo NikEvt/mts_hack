@@ -11,8 +11,8 @@ public class LuaCLI {
     private static final String OPERATOR = "\u001B[36m";   // циан
 
     public static void main(String[] args) {
-        CodeGenerator generator = new MockCodeGenerator();
-        //CodeGenerator generator = new HttpCodeGenerator("http://localhost:8080/generate");
+        //CodeGenerator generator = new MockCodeGenerator();
+        CodeGenerator generator = new HttpCodeGenerator("http://localhost:8080/generate");
 
         if (args.length > 0) {
             String prompt = String.join(" ", args);
