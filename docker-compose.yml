@@ -10,6 +10,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [ gpu ]
+
 
   # Скачивает модель один раз при первом запуске.
   # stream:false — Ollama возвращает один JSON после завершения загрузки,
@@ -24,7 +32,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - "curl -sf --max-time 1800 -X POST http://ollama:11434/api/pull -H 'Content-Type: application/json' -d '{\"name\":\"${MODEL_NAME}\",\"stream\":false}'"
+      - "curl -sf --max-time 1800 -X POST http://ollama:11434/api/pull -H 'Content-Type: application/json' -d '{\"name\":\"${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}\",\"stream\":false}'"
     restart: "no"
 
   agent:
@@ -34,7 +42,7 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       SANDBOX_HOST: http://lua-sandbox:8081
-      MODEL_NAME: ${MODEL_NAME}
+      MODEL_NAME: ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}
       QDRANT_URL: http://qdrant:6333
       RAG_ENABLED: ${RAG_ENABLED:-true}
     depends_on:
