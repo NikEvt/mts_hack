@@ -2,24 +2,32 @@
 Агентский цикл: генерация → валидация → исправление.
 
 Реализует итерационный процесс:
-  1. Строим prompt из системного контекста, few-shot примеров и задачи.
-  2. Просим LLM сгенерировать Lua-код.
-  3. Отправляем код в Lua-sandbox для синтаксической валидации.
-  4. Если ошибка — просим LLM исправить (до max_retries раз).
-  5. Возвращаем лучший найденный вариант кода.
+  1. Нормализуем запрос и (если RAG включён) получаем релевантные сниппеты.
+  2. Строим prompt из системного контекста, RAG-чанков, few-shot примеров и задачи.
+  3. Просим LLM сгенерировать Lua-код.
+  4. Быстрая синтаксическая проверка через tree-sitter (если доступен).
+  5. Отправляем код в Lua-sandbox для синтаксической валидации.
+  6. Если ошибка — просим LLM исправить (до max_retries раз).
+  7. Возвращаем лучший найденный вариант кода.
 
-Sandbox намеренно опциональный: если сервис недоступен, агент
-возвращает код без валидации (graceful degradation).
+Sandbox и RAG намеренно опциональны: если сервис недоступен, агент
+работает в degraded-режиме без соответствующего компонента.
 """
 
+from __future__ import annotations
+
 import logging
+from typing import TYPE_CHECKING
 
 import httpx
 
 from code_parser import extract_lua_code
 from config import AgentConfig
 from llm_client import OllamaClient
+from rag.ts_validator import ts_check_syntax
 
+if TYPE_CHECKING:
+    from rag.retriever import HybridRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -45,16 +53,30 @@ class AgentLoop:
     """Оркестрирует цикл генерации и валидации Lua-кода.
 
     Args:
-        llm: клиент Ollama для обращения к языковой модели.
-        config: иммутабельная конфигурация агента.
-        http: HTTP-клиент для запросов к Lua-sandbox.
-               Передаётся снаружи для переиспользования соединений.
+        llm:       клиент Ollama для обращения к языковой модели.
+        config:    иммутабельная конфигурация агента.
+        http:      HTTP-клиент для запросов к Lua-sandbox.
+        retriever: (опционально) RAG-ретривер. None = RAG отключён.
     """
 
-    def __init__(self, llm: OllamaClient, config: AgentConfig, http: httpx.AsyncClient) -> None:
+    def __init__(
+        self,
+        llm: OllamaClient,
+        config: AgentConfig,
+        http: httpx.AsyncClient,
+        retriever: "HybridRetriever | None" = None,
+    ) -> None:
         self._llm = llm
         self._config = config
         self._http = http
+        self._retriever = retriever
+
+        # Lazy import to avoid hard dependency when RAG is disabled
+        if retriever is not None:
+            from rag.query_normaliser import QueryNormaliser
+            self._normaliser = QueryNormaliser()
+        else:
+            self._normaliser = None
 
     async def generate(self, user_prompt: str) -> str:
         """Генерирует Lua-код по описанию задачи на естественном языке.
@@ -69,7 +91,7 @@ class AgentLoop:
             Строка с Lua-кодом. Всегда возвращает что-то — в худшем случае
             последний сгенерированный вариант.
         """
-        messages = self._build_initial_messages(user_prompt)
+        messages = await self._build_initial_messages(user_prompt)
         last_code = ""
 
         for attempt in range(1, self._config.max_retries + 1):
@@ -102,11 +124,21 @@ class AgentLoop:
 
     # ── Построение сообщений ──────────────────────────────────────────────────
 
-    def _build_initial_messages(self, user_prompt: str) -> list[dict]:
-        """Формирует начальный диалог: system + few-shot + задача."""
-        system_content = self._config.system_prompt
-        if self._config.few_shot_prompt:
-            system_content += "\n\n" + self._config.few_shot_prompt
+    async def _build_initial_messages(self, user_prompt: str) -> list[dict]:
+        """Формирует начальный диалог: system (+ RAG chunks) + few-shot + задача."""
+        chunks = []
+        if self._retriever is not None and self._normaliser is not None:
+            try:
+                query = self._normaliser.normalise(user_prompt)
+                chunks = await self._retriever.retrieve(query)
+                if chunks:
+                    logger.info("RAG: retrieved %d chunks for query.", len(chunks))
+                else:
+                    logger.debug("RAG: no chunks above threshold, using static prompt only.")
+            except Exception as exc:
+                logger.warning("RAG retrieval error (%s). Falling back to static prompt.", exc)
+
+        system_content = _build_system_prompt(self._config, chunks)
 
         return [
             {"role": "system", "content": system_content},
@@ -133,11 +165,24 @@ class AgentLoop:
     # ── Валидация в sandbox ───────────────────────────────────────────────────
 
     async def _validate_in_sandbox(self, code: str) -> SandboxValidationResult:
-        """Отправляет код в Lua-sandbox для синтаксической проверки.
+        """Валидирует код: сначала tree-sitter (быстро), затем Lua-sandbox (полно).
 
-        Если sandbox недоступен — считаем код валидным (graceful degradation),
-        чтобы сервис работал даже без запущенного sandbox-контейнера.
+        Если tree-sitter находит синтаксическую ошибку — HTTP-вызов пропускается.
+        Если sandbox недоступен — считаем код валидным (graceful degradation).
         """
+        # Fast in-process check (tree-sitter)
+        ts_result = ts_check_syntax(code)
+        if not ts_result.is_valid:
+            logger.info(
+                "tree-sitter: синтаксическая ошибка line=%s — %s (пропускаем sandbox)",
+                ts_result.error_line, ts_result.error_message,
+            )
+            return SandboxValidationResult.failure(
+                message=ts_result.error_message,
+                line=ts_result.error_line,
+            )
+
+        # Full LuaJ check via sandbox HTTP
         sandbox_url = f"{self._config.sandbox_host}/validate"
         try:
             response = await self._http.post(
@@ -162,3 +207,41 @@ class AgentLoop:
             message=error.get("message", "unknown error"),
             line=error.get("line"),
         )
+
+
+# ── Prompt assembly ──────────────────────────────────────────────────────────
+
+def _build_system_prompt(config: AgentConfig, chunks: list) -> str:
+    """Build the system prompt, optionally injecting RAG chunks.
+
+    Structure:
+      1. Static rules section (from config.system_prompt, with {retrieved_context} filled)
+      2. Few-shot canonical examples (always present)
+      3. Output instruction (always present)
+    """
+    retrieved_block = _format_chunks(chunks) if chunks else ""
+
+    # config.system_prompt contains the {retrieved_context} placeholder;
+    # replace it with the formatted block or remove it if no chunks.
+    if retrieved_block:
+        rag_section = "## Relevant examples and API patterns:\n\n" + retrieved_block
+        system_content = config.system_prompt.replace("{retrieved_context}", rag_section)
+    else:
+        system_content = config.system_prompt.replace("{retrieved_context}", "")
+
+    system_content = system_content.rstrip()
+
+    if config.few_shot_prompt:
+        system_content += "\n\n" + config.few_shot_prompt
+
+    system_content += "\n\nOutput ONLY valid Lua code. No explanations, no markdown, no comments unless essential."
+    return system_content
+
+
+def _format_chunks(chunks: list) -> str:
+    """Render retrieved chunks as valid Lua comment + code blocks."""
+    parts = []
+    for chunk in chunks:
+        header = f"-- Source: {chunk.source} :: {chunk.symbol}  [{chunk.kind}]"
+        parts.append(header + "\n" + chunk.text)
+    return "\n\n---\n\n".join(parts)

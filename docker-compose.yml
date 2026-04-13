@@ -35,17 +35,27 @@ services:
       OLLAMA_HOST: http://ollama:11434
       SANDBOX_HOST: http://lua-sandbox:8081
       MODEL_NAME: ${MODEL_NAME}
+      QDRANT_URL: http://qdrant:6333
+      RAG_ENABLED: ${RAG_ENABLED:-true}
     depends_on:
       ollama:
         condition: service_healthy
       model-init:
         condition: service_completed_successfully
+      qdrant:
+        condition: service_healthy
+        required: false  # RAG graceful degradation — агент работает без Qdrant
+      corpus-init:
+        condition: service_completed_successfully
+        required: false  # провал индексации не блокирует агент
+      lua-sandbox:
+        condition: service_healthy
+        required: false  # без --profile full зависимость игнорируется
 
-  # lua-sandbox подключается отдельно, когда будет готова.
-  # Агент работает без неё (graceful degradation): валидация пропускается,
-  # код всё равно генерируется и возвращается.
+  # Без --profile full: агент стартует без sandbox (graceful degradation).
+  # С --profile full: агент ждёт sandbox healthcheck перед стартом.
   lua-sandbox:
-    build: ./lua-sandbox
+    build: ./luasandbox
     ports:
       - "8081:8081"
     healthcheck:
@@ -56,5 +66,32 @@ services:
     profiles:
       - full
 
+  # Индексирует corpus один раз после старта Qdrant.
+  # Идемпотентен — повторный запуск безопасен (UUID-based upsert).
+  corpus-init:
+    build: ./agent
+    command: python -m rag.indexer --corpus ./rag/corpus --qdrant-url http://qdrant:6333
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    restart: "no"
+    profiles:
+      - full
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      # bash TCP-check: не требует curl/wget — работает в любом debian-образе
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/localhost/6333'"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+
 volumes:
   ollama_data:
+  qdrant_data:

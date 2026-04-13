@@ -40,11 +40,11 @@ prompts:
     - Always end with: return <result>
     - Forbidden: os, io, loadfile, dofile, debug, require
     - Allowed: math, string, table, pairs, ipairs, tonumber, tostring, type, pcall, error
-    - Lua version: 5.5
+    - Lua version: 5.2 (LuaJ runtime — do NOT use // integer division or bitwise &|~)
     - Do NOT use JsonPath ($. syntax) — use direct Lua field access (wf.vars.field)
     - Scripts run inside a JSON string: lua{-- code here }lua
 
-    Output ONLY valid Lua code. No explanations, no markdown, no comments unless essential.
+    {retrieved_context}
 
   few_shot: |
     Examples:
@@ -86,3 +86,15 @@ prompts:
     {code}
 
     Output ONLY the corrected Lua code. No explanations.
+
+# ── RAG (Retrieval-Augmented Generation) ────────────────────────────────────
+# Set enabled: true after running: python -m rag.indexer --corpus ./rag/corpus
+# Override at runtime: RAG_ENABLED=true, QDRANT_URL=http://qdrant:6333
+rag:
+  enabled: false
+  qdrant_url: http://localhost:6333
+  collection: lua_rag
+  embedding_model: BAAI/bge-small-en-v1.5
+  embedding_device: cpu    # "cpu" keeps GPU free for Ollama
+  top_k: 5
+  score_threshold: 0.45

@@ -46,6 +46,15 @@ class AgentConfig:
     few_shot_prompt: str
     fix_prompt_template: str
 
+    # RAG
+    rag_enabled: bool = False
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_collection: str = "lua_rag"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_device: str = "cpu"
+    rag_top_k: int = 5
+    rag_score_threshold: float = 0.45
+
 
 def load_config() -> AgentConfig:
     """Читает model_config.yml и применяет env-переменные поверх.
@@ -56,6 +65,8 @@ def load_config() -> AgentConfig:
     """
     raw = _load_yaml(_CONFIG_PATH)
     prompts = raw.get("prompts", {})
+
+    rag = raw.get("rag", {})
 
     return AgentConfig(
         model=os.getenv("MODEL_NAME", raw["model"]),
@@ -71,6 +82,13 @@ def load_config() -> AgentConfig:
         system_prompt=prompts.get("system", "").strip(),
         few_shot_prompt=prompts.get("few_shot", "").strip(),
         fix_prompt_template=prompts.get("fix", "").strip(),
+        rag_enabled=os.getenv("RAG_ENABLED", str(rag.get("enabled", False))).lower() == "true",
+        qdrant_url=os.getenv("QDRANT_URL", rag.get("qdrant_url", "http://localhost:6333")),
+        qdrant_collection=rag.get("collection", "lua_rag"),
+        embedding_model=rag.get("embedding_model", "BAAI/bge-small-en-v1.5"),
+        embedding_device=rag.get("embedding_device", "cpu"),
+        rag_top_k=int(rag.get("top_k", 5)),
+        rag_score_threshold=float(rag.get("score_threshold", 0.45)),
     )
 
 

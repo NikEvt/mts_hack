@@ -53,7 +53,27 @@ async def lifespan(app: FastAPI):
     llm = OllamaClient(config)
     # Один долгоживущий AsyncClient для запросов в Lua-sandbox
     sandbox_http = httpx.AsyncClient()
-    agent = AgentLoop(llm=llm, config=config, http=sandbox_http)
+
+    # Инициализируем RAG-ретривер если включён
+    retriever = None
+    if config.rag_enabled:
+        try:
+            from rag.embedder import Embedder
+            from rag.retriever import HybridRetriever
+            embedder = Embedder(model_name=config.embedding_model, device=config.embedding_device)
+            retriever = HybridRetriever(
+                qdrant_url=config.qdrant_url,
+                collection_name=config.qdrant_collection,
+                embedder=embedder,
+                top_k=config.rag_top_k,
+                score_threshold=config.rag_score_threshold,
+            )
+            logger.info("RAG включён. Qdrant: %s | Коллекция: %s", config.qdrant_url, config.qdrant_collection)
+        except Exception as exc:
+            logger.warning("RAG инициализация не удалась (%s). Работаем без RAG.", exc)
+            retriever = None
+
+    agent = AgentLoop(llm=llm, config=config, http=sandbox_http, retriever=retriever)
 
     # Проверяем готовность модели при старте, чтобы поймать проблему рано.
     # Не падаем — сервис должен ответить на /health даже если Ollama ещё греется.
@@ -68,6 +88,7 @@ async def lifespan(app: FastAPI):
     app.state.agent = agent
     app.state.llm = llm
     app.state.sandbox_http = sandbox_http
+    app.state.retriever = retriever
 
     yield  # приложение работает
 
@@ -75,6 +96,8 @@ async def lifespan(app: FastAPI):
     logger.info("Завершение работы. Закрываем HTTP-клиенты.")
     await llm.close()
     await sandbox_http.aclose()
+    if retriever is not None:
+        await retriever.close()
 
 
 app = FastAPI(
