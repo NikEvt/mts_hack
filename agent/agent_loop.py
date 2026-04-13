@@ -140,10 +140,12 @@ class AgentLoop:
 
         system_content = _build_system_prompt(self._config, chunks)
 
-        return [
+        messages = [
             {"role": "system", "content": system_content},
             {"role": "user",   "content": user_prompt},
         ]
+        _log_messages(logger, messages)
+        return messages
 
     def _build_fix_messages(
         self,
@@ -157,10 +159,12 @@ class AgentLoop:
             message=validation.error_message,
             code=bad_code,
         )
-        return previous_messages + [
+        messages = previous_messages + [
             {"role": "assistant", "content": bad_code},
             {"role": "user",      "content": fix_request},
         ]
+        _log_messages(logger, messages)
+        return messages
 
     # ── Валидация в sandbox ───────────────────────────────────────────────────
 
@@ -236,6 +240,17 @@ def _build_system_prompt(config: AgentConfig, chunks: list) -> str:
 
     system_content += "\n\nOutput ONLY valid Lua code. No explanations, no markdown, no comments unless essential."
     return system_content
+
+
+def _log_messages(log: logging.Logger, messages: list[dict]) -> None:
+    """Выводит итоговый промпт в лог на уровне DEBUG."""
+    if not log.isEnabledFor(logging.DEBUG):
+        return
+    lines = ["=== PROMPT ==="]
+    for msg in messages:
+        lines.append(f"[{msg['role'].upper()}]\n{msg['content']}")
+    lines.append("=== END PROMPT ===")
+    log.debug("\n".join(lines))
 
 
 def _format_chunks(chunks: list) -> str:

@@ -88,18 +88,34 @@ end
 -- LuaJ 5.2: os.time() and os.date() are NOT available in sandbox.
 -- Implement Unix timestamp arithmetic manually using string parsing.
 
--- Parse ISO 8601 date string "YYYY-MM-DD" to days since epoch (approximate)
-local function iso8601ToDays(dateStr)
-    local y, m, d = dateStr:match("(%d%d%d%d)-(%d%d)-(%d%d)")
-    y, m, d = tonumber(y), tonumber(m), tonumber(d)
-    -- Zeller's congruence approximation
-    local days = y * 365 + math.floor(y / 4) - math.floor(y / 100) + math.floor(y / 400)
-    local mdays = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334}
-    days = days + mdays[m] + d
-    if m > 2 and (y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0)) then
-        days = days + 1
+-- Correct days-since-epoch: iterate years/months, handle leap years exactly.
+local function days_since_epoch(year, month, day)
+    local mdays = {31,28,31,30,31,30,31,31,30,31,30,31}
+    local function is_leap(y) return (y%4==0 and y%100~=0) or y%400==0 end
+    local days = 0
+    for y = 1970, year - 1 do days = days + (is_leap(y) and 366 or 365) end
+    for m = 1, month - 1 do
+        days = days + mdays[m]
+        if m == 2 and is_leap(year) then days = days + 1 end
     end
-    return days
+    return days + day - 1
+end
+
+-- ISO 8601 "YYYY-MM-DDTHH:MM:SS[.fff][+HH:MM|-HH:MM|Z]" → Unix timestamp
+local function iso_to_unix(iso_str)
+    local y, mo, d, h, mi, s, sign, oh, om =
+        iso_str:match("(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)%.?%d*([+-])(%d+):(%d+)")
+    if y then
+        local total = days_since_epoch(tonumber(y),tonumber(mo),tonumber(d))*86400
+            + tonumber(h)*3600 + tonumber(mi)*60 + tonumber(s)
+        local offset = tonumber(oh)*3600 + tonumber(om)*60
+        return sign == "+" and total - offset or total + offset
+    end
+    -- fallback: no timezone (treat as UTC)
+    y,mo,d,h,mi,s = iso_str:match("(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+    if not y then return nil end
+    return days_since_epoch(tonumber(y),tonumber(mo),tonumber(d))*86400
+        + tonumber(h)*3600 + tonumber(mi)*60 + tonumber(s)
 end
 
 -- ── Error handling ──────────────────────────────────────────────────────────

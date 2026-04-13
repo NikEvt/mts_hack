@@ -12,9 +12,20 @@ import httpx
 from config import AgentConfig
 
 
-# Таймаут одного запроса к модели. Генерация 256 токенов занимает ~10–30 с,
-# но первый вызов после старта включает прогрев GPU — берём запас.
-_REQUEST_TIMEOUT_SECONDS = 120
+# Таймаут соединения и обычных запросов (не генерации).
+_CONNECT_TIMEOUT_SECONDS = 10
+# Таймаут чтения ответа при генерации. Первый запрос включает загрузку модели
+# в память (cold start), что может занимать несколько минут на CPU.
+_GENERATION_READ_TIMEOUT_SECONDS = 600
+# Таймаут прогревочного запроса при старте (модель грузится с нуля).
+_WARMUP_TIMEOUT_SECONDS = 600
+
+_GENERATION_TIMEOUT = httpx.Timeout(
+    connect=_CONNECT_TIMEOUT_SECONDS,
+    read=_GENERATION_READ_TIMEOUT_SECONDS,
+    write=_CONNECT_TIMEOUT_SECONDS,
+    pool=_CONNECT_TIMEOUT_SECONDS,
+)
 
 
 class ModelNotReadyError(Exception):
@@ -32,7 +43,7 @@ class OllamaClient:
         self._config = config
         self._http = httpx.AsyncClient(
             base_url=config.ollama_host,
-            timeout=_REQUEST_TIMEOUT_SECONDS,
+            timeout=_GENERATION_TIMEOUT,
         )
 
     async def close(self) -> None:
@@ -63,6 +74,10 @@ class OllamaClient:
                 f"Модель '{self._config.model}' не найдена в Ollama. "
                 f"Доступные: {names}"
             )
+
+        # Прогреваем модель: загружаем её в память до первого реального запроса,
+        # чтобы cold start не приводил к таймауту при обработке пользовательских запросов.
+        await self._warmup()
 
     async def chat(self, messages: list[dict]) -> tuple[str, dict]:
         """Отправляет диалог модели и возвращает (текст_ответа, метрики).
@@ -113,6 +128,27 @@ class OllamaClient:
         return content, stats
 
     # ── Приватные методы ──────────────────────────────────────────────────────
+
+    async def _warmup(self) -> None:
+        """Загружает модель в память Ollama минимальным запросом.
+
+        Ollama держит модель в памяти после первого запроса, поэтому
+        последующие вызовы не тратят время на cold start.
+        """
+        payload = {
+            "model": self._config.model,
+            "messages": [{"role": "user", "content": "hi"}],
+            "stream": False,
+            "options": {"num_predict": 1},
+        }
+        warmup_timeout = httpx.Timeout(
+            connect=_CONNECT_TIMEOUT_SECONDS,
+            read=_WARMUP_TIMEOUT_SECONDS,
+            write=_CONNECT_TIMEOUT_SECONDS,
+            pool=_CONNECT_TIMEOUT_SECONDS,
+        )
+        response = await self._http.post("/api/chat", json=payload, timeout=warmup_timeout)
+        response.raise_for_status()
 
     def _is_model_present(self, available: list[str]) -> bool:
         """Проверяет наличие модели с учётом сокращённых имён.

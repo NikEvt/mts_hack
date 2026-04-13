@@ -8,6 +8,7 @@ FastAPI-приложение LocalScript Agent.
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 import httpx
@@ -20,7 +21,7 @@ from llm_client import ModelNotReadyError, OllamaClient
 
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s  %(levelname)-8s  %(name)s — %(message)s",
     datefmt="%H:%M:%S",
 )
