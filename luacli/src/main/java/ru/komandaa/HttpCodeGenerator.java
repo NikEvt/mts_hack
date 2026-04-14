@@ -1,8 +1,11 @@
+package ru.komandaa;
+
 import java.net.URI;
 
 import java.net.URL;
 import java.net.HttpURLConnection;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
 
 class HttpCodeGenerator implements CodeGenerator {
@@ -25,13 +28,13 @@ class HttpCodeGenerator implements CodeGenerator {
             String jsonInput = String.format("{\"prompt\":\"%s\"}", escapeJson(prompt));
 
             try (OutputStream os = conn.getOutputStream()) {
-                byte[] input = jsonInput.getBytes("utf-8");
+                byte[] input = jsonInput.getBytes(StandardCharsets.UTF_8);
                 os.write(input, 0, input.length);
             }
 
             int code = conn.getResponseCode();
             if (code == HttpURLConnection.HTTP_OK) {
-                try (Scanner sc = new Scanner(conn.getInputStream(), "utf-8")) {
+                try (Scanner sc = new Scanner(conn.getInputStream(), StandardCharsets.UTF_8)) {
                     String responseBody = sc.useDelimiter("\\A").next();
                     return extractCodeFromJson(responseBody);
                 }

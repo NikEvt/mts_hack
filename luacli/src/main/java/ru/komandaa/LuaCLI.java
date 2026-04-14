@@ -1,6 +1,6 @@
+package ru.komandaa;
+
 import java.util.Scanner;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class LuaCLI {
     private static final String RESET = "\u001B[0m";

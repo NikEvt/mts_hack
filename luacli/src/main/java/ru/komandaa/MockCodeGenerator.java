@@ -1,3 +1,5 @@
+package ru.komandaa;
+
 class MockCodeGenerator implements CodeGenerator {
     @Override
     public String generate(String prompt) {
