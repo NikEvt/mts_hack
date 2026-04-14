@@ -925,5 +925,120 @@
         }
       }
     }
+  },
+  {
+    "id": 51,
+    "title": "Два индекса с нужной суммой",
+    "prompt": "В массиве wf.vars.amounts найди два элемента, сумма которых равна wf.vars.target. Верни таблицу с их индексами (нумерация с 1). Если подходящей пары нет — верни nil.",
+    "expected_code": "local amounts = wf.vars.amounts\nlocal target = wf.vars.target\nlocal seen = {}\nfor i, v in ipairs(amounts) do\n    local complement = target - v\n    if seen[complement] then\n        return {seen[complement], i}\n    end\n    seen[v] = i\nend\nreturn nil",
+    "context": {
+      "wf": {
+        "vars": {
+          "amounts": [2, 7, 11, 15],
+          "target": 9
+        }
+      }
+    },
+    "note": "LeetCode #1 — Two Sum. Решение за O(n) через хэш-таблицу: для каждого элемента ищем дополнение до target среди уже просмотренных."
+  },
+  {
+    "id": 52,
+    "title": "Проверка сбалансированных скобок",
+    "prompt": "Проверь, что строка-шаблон в wf.vars.template содержит правильно расставленные скобки трёх видов: '()', '[]', '{}'. Каждая открывающая скобка должна быть закрыта соответствующей закрывающей в правильном порядке. Верни true или false.",
+    "expected_code": "local s = wf.vars.template\nlocal stack = {}\nlocal matching = {[')'] = '(', [']'] = '[', ['}'] = '{'}\nfor i = 1, #s do\n    local c = s:sub(i, i)\n    if c == '(' or c == '[' or c == '{' then\n        table.insert(stack, c)\n    elseif matching[c] then\n        if #stack == 0 or stack[#stack] ~= matching[c] then\n            return false\n        end\n        table.remove(stack)\n    end\nend\nreturn #stack == 0",
+    "context": {
+      "wf": {
+        "vars": {
+          "template": "({[value + offset]})"
+        }
+      }
+    },
+    "note": "LeetCode #20 — Valid Parentheses. Решение через стек: кладём открывающие скобки, при закрывающей проверяем соответствие вершины стека."
+  },
+  {
+    "id": 53,
+    "title": "Максимальная прибыль за непрерывный подпериод",
+    "prompt": "В массиве wf.vars.daily_pnl хранится дневная прибыль/убыток по каждому дню (положительные и отрицательные числа). Найди непрерывный подмассив с максимальной суммой и верни эту сумму.",
+    "expected_code": "local pnl = wf.vars.daily_pnl\nlocal max_sum = pnl[1]\nlocal cur_sum = pnl[1]\nfor i = 2, #pnl do\n    if cur_sum + pnl[i] > pnl[i] then\n        cur_sum = cur_sum + pnl[i]\n    else\n        cur_sum = pnl[i]\n    end\n    if cur_sum > max_sum then\n        max_sum = cur_sum\n    end\nend\nreturn max_sum",
+    "context": {
+      "wf": {
+        "vars": {
+          "daily_pnl": [-2, 1, -3, 4, -1, 2, 1, -5, 4]
+        }
+      }
+    },
+    "note": "LeetCode #53 — Maximum Subarray. Алгоритм Кадана за O(n): cur_sum = max(nums[i], cur_sum + nums[i]). Ответ: 6 (подмассив [4,-1,2,1])."
+  },
+  {
+    "id": 54,
+    "title": "Поиск дублирующихся ID заказов",
+    "prompt": "Проверь, есть ли в массиве wf.vars.order_ids повторяющиеся значения. Верни true если дубликаты есть, false если все ID уникальны.",
+    "expected_code": "local ids = wf.vars.order_ids\nlocal seen = {}\nfor _, id in ipairs(ids) do\n    if seen[id] then\n        return true\n    end\n    seen[id] = true\nend\nreturn false",
+    "context": {
+      "wf": {
+        "vars": {
+          "order_ids": [101, 202, 303, 202, 404]
+        }
+      }
+    },
+    "note": "LeetCode #217 — Contains Duplicate. Решение за O(n) через хэш-таблицу-множество: при первом повторении сразу возвращаем true."
+  },
+  {
+    "id": 55,
+    "title": "Максимальная прибыль от одной сделки",
+    "prompt": "Дан массив wf.vars.prices с ценами актива по дням. Найди максимальную прибыль от одной операции: купить в один день, продать в любой последующий. Если заработать невозможно — верни 0.",
+    "expected_code": "local prices = wf.vars.prices\nlocal min_price = prices[1]\nlocal max_profit = 0\nfor i = 2, #prices do\n    local profit = prices[i] - min_price\n    if profit > max_profit then\n        max_profit = profit\n    end\n    if prices[i] < min_price then\n        min_price = prices[i]\n    end\nend\nreturn max_profit",
+    "context": {
+      "wf": {
+        "vars": {
+          "prices": [7, 1, 5, 3, 6, 4]
+        }
+      }
+    },
+    "note": "LeetCode #121 — Best Time to Buy and Sell Stock. За O(n): идём слева направо, фиксируем минимум и считаем прибыль в каждой точке. Ответ: 5 (купить за 1, продать за 6)."
+  },
+  {
+    "id": 56,
+    "title": "Произведение всех элементов кроме текущего",
+    "prompt": "В массиве wf.vars.rates хранятся коэффициенты конверсии менеджеров. Для каждого элемента вычисли произведение всех остальных элементов массива — без использования операции деления. Верни массив результатов.",
+    "expected_code": "local rates = wf.vars.rates\nlocal n = #rates\nlocal result = {}\nlocal prefix = 1\nfor i = 1, n do\n    result[i] = prefix\n    prefix = prefix * rates[i]\nend\nlocal suffix = 1\nfor i = n, 1, -1 do\n    result[i] = result[i] * suffix\n    suffix = suffix * rates[i]\nend\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "rates": [1, 2, 3, 4]
+        }
+      }
+    },
+    "note": "LeetCode #238 — Product of Array Except Self. O(n), без деления: первый проход — префиксные произведения, второй (справа налево) — суффиксные. Ответ: [24, 12, 8, 6]."
+  },
+  {
+    "id": 57,
+    "title": "Слияние двух отсортированных очередей",
+    "prompt": "Есть два отсортированных по возрастанию массива заявок: wf.vars.queue_a и wf.vars.queue_b. Слей их в один отсортированный массив и верни результат.",
+    "expected_code": "local a = wf.vars.queue_a\nlocal b = wf.vars.queue_b\nlocal result = _utils.array.new()\nlocal i, j = 1, 1\nwhile i <= #a and j <= #b do\n    if a[i] <= b[j] then\n        table.insert(result, a[i])\n        i = i + 1\n    else\n        table.insert(result, b[j])\n        j = j + 1\n    end\nend\nwhile i <= #a do\n    table.insert(result, a[i])\n    i = i + 1\nend\nwhile j <= #b do\n    table.insert(result, b[j])\n    j = j + 1\nend\nreturn result",
+    "context": {
+      "wf": {
+        "vars": {
+          "queue_a": [1, 3, 5, 7],
+          "queue_b": [2, 4, 6, 8]
+        }
+      }
+    },
+    "note": "LeetCode #21 — Merge Two Sorted Lists (адаптация для массивов). O(n+m): два указателя, сравниваем текущие элементы и берём меньший. Ответ: [1,2,3,4,5,6,7,8]."
+  },
+  {
+    "id": 58,
+    "title": "Бинарный поиск в отсортированном прайсе",
+    "prompt": "В отсортированном массиве цен wf.vars.price_list найди индекс (1-based) элемента равного wf.vars.target_price. Если элемент не найден — верни -1. Используй бинарный поиск.",
+    "expected_code": "local list = wf.vars.price_list\nlocal target = wf.vars.target_price\nlocal lo, hi = 1, #list\nwhile lo <= hi do\n    local mid = math.floor((lo + hi) / 2)\n    if list[mid] == target then\n        return mid\n    elseif list[mid] < target then\n        lo = mid + 1\n    else\n        hi = mid - 1\n    end\nend\nreturn -1",
+    "context": {
+      "wf": {
+        "vars": {
+          "price_list": [10, 25, 37, 49, 56, 73, 88, 100],
+          "target_price": 56
+        }
+      }
+    },
+    "note": "LeetCode #704 — Binary Search. O(log n): делим отрезок пополам, сравниваем mid с целью. Ответ: 5 (индекс числа 56)."
   }
 ]
