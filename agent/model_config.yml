@@ -24,6 +24,7 @@ repeat_penalty: 1.1
 # ── Параметры agent loop ────────────────────────────────────────
 max_retries: 3
 sandbox_timeout_ms: 5000
+review_num_predict: 128   # для ревью достаточно: APPROVED/REJECTED + несколько строк
 
 # ── Промпты ─────────────────────────────────────────────────────
 # Меняй здесь — изменения сразу подхватываются eval и agent.
@@ -78,14 +79,34 @@ prompts:
     return result
 
   fix: |
-    The Lua code below has an error. Fix it.
+    Previous attempt had a syntax error at line {line}: {message}
+    Write the corrected Lua code from scratch. Output ONLY the code.
 
-    Error at line {line}: {message}
+  review_system: |
+    You are a strict code reviewer for a LowCode Lua platform.
+    Verify that the code satisfies EVERY requirement in the task.
+    Your response MUST start with APPROVED or REJECTED on the very first line.
+    Never approve code that is missing any stated algorithm, constraint, or limit.
 
-    Previous code:
+  review: |
+    Task: {task}
+
+    Code:
     {code}
 
-    Output ONLY the corrected Lua code. No explanations.
+    First line: APPROVED or REJECTED.
+    APPROVED — every requirement in the task is satisfied.
+    REJECTED — one or more requirements are missing. List what is wrong after the verdict.
+
+    Rules:
+    - "recursive" means the function calls itself — iterative loop is REJECTED.
+    - "depth limit N" means there is an explicit depth check — missing check is REJECTED.
+    - Wrong variable names or return type is REJECTED.
+
+  review_fix: |
+    Previous attempt was rejected by the reviewer:
+    {comments}
+    Write the corrected Lua code from scratch. Output ONLY the code.
 
 # ── RAG (Retrieval-Augmented Generation) ────────────────────────────────────
 # Set enabled: true after running: python -m rag.indexer --corpus ./rag/corpus

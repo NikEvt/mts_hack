@@ -32,7 +32,6 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       SANDBOX_HOST: http://lua-sandbox:8081
-      MODEL_NAME: ${MODEL:-qwen2.5-coder:3b-instruct-q4_K_M}
       QDRANT_URL: http://qdrant:6333
       RAG_ENABLED: ${RAG_ENABLED:-true}
     depends_on:

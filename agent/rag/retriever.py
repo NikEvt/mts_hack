@@ -229,6 +229,7 @@ def _build_filter(framework_hint: str):
         "utils_array": ["utils_array", "general"],
         "datetime":   ["datetime", "general"],
         "string_ops": ["string_ops", "general"],
+        "algorithms": ["general"],
     }
     values = framework_map.get(framework_hint, ["general"])
     return Filter(must=[FieldCondition(key="framework", match=MatchAny(any=values))])

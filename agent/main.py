@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from agent_loop import AgentLoop
 from config import AgentConfig, load_config
 from llm_client import ModelNotReadyError, OllamaClient
+from review_agent import ReviewAgent
 
 
 logging.basicConfig(
@@ -74,7 +75,8 @@ async def lifespan(app: FastAPI):
             logger.warning("RAG инициализация не удалась (%s). Работаем без RAG.", exc)
             retriever = None
 
-    agent = AgentLoop(llm=llm, config=config, http=sandbox_http, retriever=retriever)
+    reviewer = ReviewAgent(llm=llm, config=config)
+    agent = AgentLoop(llm=llm, config=config, http=sandbox_http, retriever=retriever, reviewer=reviewer)
 
     # Проверяем готовность модели при старте, чтобы поймать проблему рано.
     # Не падаем — сервис должен ответить на /health даже если Ollama ещё греется.

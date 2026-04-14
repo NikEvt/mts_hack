@@ -79,7 +79,7 @@ class OllamaClient:
         # чтобы cold start не приводил к таймауту при обработке пользовательских запросов.
         await self._warmup()
 
-    async def chat(self, messages: list[dict]) -> tuple[str, dict]:
+    async def chat(self, messages: list[dict], num_predict: int | None = None) -> tuple[str, dict]:
         """Отправляет диалог модели и возвращает (текст_ответа, метрики).
 
         Args:
@@ -99,7 +99,7 @@ class OllamaClient:
             "stream": False,
             "options": {
                 "num_ctx":        self._config.num_ctx,
-                "num_predict":    self._config.num_predict,
+                "num_predict":    num_predict if num_predict is not None else self._config.num_predict,
                 "temperature":    self._config.temperature,
                 "top_p":          self._config.top_p,
                 "repeat_penalty": self._config.repeat_penalty,

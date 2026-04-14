@@ -45,6 +45,10 @@ class AgentConfig:
     system_prompt: str
     few_shot_prompt: str
     fix_prompt_template: str
+    review_system_prompt: str
+    review_prompt_template: str
+    review_fix_prompt_template: str
+    review_num_predict: int
 
     # RAG
     rag_enabled: bool = False
@@ -82,6 +86,10 @@ def load_config() -> AgentConfig:
         system_prompt=prompts.get("system", "").strip(),
         few_shot_prompt=prompts.get("few_shot", "").strip(),
         fix_prompt_template=prompts.get("fix", "").strip(),
+        review_system_prompt=prompts.get("review_system", "").strip(),
+        review_prompt_template=prompts.get("review", "").strip(),
+        review_fix_prompt_template=prompts.get("review_fix", "").strip(),
+        review_num_predict=int(raw.get("review_num_predict", 128)),
         rag_enabled=os.getenv("RAG_ENABLED", str(rag.get("enabled", False))).lower() == "true",
         qdrant_url=os.getenv("QDRANT_URL", rag.get("qdrant_url", "http://localhost:6333")),
         qdrant_collection=rag.get("collection", "lua_rag"),

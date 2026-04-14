@@ -19,20 +19,15 @@ services:
               capabilities: [ gpu ]
 
 
-  # Скачивает модель один раз при первом запуске.
-  # stream:false — Ollama возвращает один JSON после завершения загрузки,
-  #               а не поток NDJSON-строк. Таймаут 1800 с (30 мин) для GGUF.
-  # List-формат entrypoint: sh и -c — отдельные аргументы; так кавычки
-  # не ломаются при YAML-обработке многострочных scalar'ов.
+  # Скачивает модель, указанную в model_config.yml, в Ollama.
   model-init:
-    image: curlimages/curl:latest
+    build: ./agent
+    command: python pull_model.py
+    environment:
+      OLLAMA_HOST: http://ollama:11434
     depends_on:
       ollama:
         condition: service_healthy
-    entrypoint:
-      - sh
-      - -c
-      - "curl -sf --max-time 1800 -X POST http://ollama:11434/api/pull -H 'Content-Type: application/json' -d '{\"name\":\"${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}\",\"stream\":false}'"
     restart: "no"
 
   agent:
@@ -42,7 +37,6 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       SANDBOX_HOST: http://lua-sandbox:8081
-      MODEL_NAME: ${MODEL_NAME:-hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L}
       QDRANT_URL: http://qdrant:6333
       RAG_ENABLED: ${RAG_ENABLED:-true}
     depends_on:

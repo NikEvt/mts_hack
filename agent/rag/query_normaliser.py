@@ -65,13 +65,20 @@ _FRAMEWORK_PATTERNS: list[tuple[str, list[str]]] = [
         r"string\.", r"\bconcat\b", r"\bformat\b", r"\bsplit\b",
         r"\bстрок", r"string\.format",
     ]),
+    ("algorithms", [
+        r"\bрекурс", r"\brecursi", r"\bфибоначч", r"\bfibonacci",
+        r"\bфакториал", r"\bfactorial", r"\bсортировк", r"\bsort",
+        r"\bбинарн", r"\bbinary\s+search", r"\bобход", r"\btraversal",
+        r"\bглубин", r"\bdepth", r"\bалгоритм", r"\balgorithm",
+        r"\bмемоиз", r"\bmemoi", r"\binsert.*sort", r"\bquicksort",
+    ]),
 ]
 
 
 @dataclass
 class NormalisedQuery:
     task_description: str
-    framework_hint: str      # "wf_vars" | "utils_array" | "datetime" | "string_ops" | ""
+    framework_hint: str      # "wf_vars" | "utils_array" | "datetime" | "string_ops" | "algorithms" | ""
     lua_version: str         # "5.2" | ""
     keywords: list[str] = field(default_factory=list)
 

@@ -1,13 +1,13 @@
 """
-Агентский цикл: генерация → валидация → исправление.
+Агентский цикл: генерация → валидация → ревью → исправление.
 
 Реализует итерационный процесс:
   1. Нормализуем запрос и (если RAG включён) получаем релевантные сниппеты.
   2. Строим prompt из системного контекста, RAG-чанков, few-shot примеров и задачи.
   3. Просим LLM сгенерировать Lua-код.
-  4. Быстрая синтаксическая проверка через tree-sitter (если доступен).
-  5. Отправляем код в Lua-sandbox для синтаксической валидации.
-  6. Если ошибка — просим LLM исправить (до max_retries раз).
+  4. Отправляем код в Lua-sandbox для синтаксической валидации.
+  5. Если sandbox прошёл — запускаем ReviewAgent: проверяет, что код решает задачу.
+  6. Если ошибка или ревью отклонено — просим LLM исправить (до max_retries раз).
   7. Возвращаем лучший найденный вариант кода.
 
 Sandbox и RAG намеренно опциональны: если сервис недоступен, агент
@@ -24,7 +24,7 @@ import httpx
 from code_parser import extract_lua_code
 from config import AgentConfig
 from llm_client import OllamaClient
-from rag.ts_validator import ts_check_syntax
+from review_agent import ReviewAgent, ReviewResult
 
 if TYPE_CHECKING:
     from rag.retriever import HybridRetriever
@@ -65,11 +65,13 @@ class AgentLoop:
         config: AgentConfig,
         http: httpx.AsyncClient,
         retriever: "HybridRetriever | None" = None,
+        reviewer: ReviewAgent | None = None,
     ) -> None:
         self._llm = llm
         self._config = config
         self._http = http
         self._retriever = retriever
+        self._reviewer = reviewer
 
         # Lazy import to avoid hard dependency when RAG is disabled
         if retriever is not None:
@@ -92,6 +94,7 @@ class AgentLoop:
             последний сгенерированный вариант.
         """
         messages = await self._build_initial_messages(user_prompt)
+        system_message = messages[0]  # сохраняем для sliding window
         last_code = ""
 
         for attempt in range(1, self._config.max_retries + 1):
@@ -102,22 +105,36 @@ class AgentLoop:
 
             code = extract_lua_code(raw_response)
             last_code = code
-
-            validation = await self._validate_in_sandbox(code)
-            if validation.is_valid:
-                logger.info("Код прошёл валидацию на попытке %d", attempt)
-                return code
-
             logger.info(
-                "Ошибка валидации (попытка %d): line=%s — %s",
-                attempt, validation.error_line, validation.error_message,
+                "Код сгенерирован (попытка %d, %d симв.): %s",
+                attempt, len(code),
+                code.replace("\n", " ↩ ")[:160],
             )
 
-            # Если это последняя попытка — не строим fix-сообщение впустую
-            if attempt < self._config.max_retries:
-                messages = self._build_fix_messages(
-                    messages, raw_response, validation
+            # Шаг 1: синтаксическая валидация через Lua-sandbox
+            sandbox_result = await self._validate_in_sandbox(code)
+            if not sandbox_result.is_valid:
+                logger.info(
+                    "Sandbox: ошибка (попытка %d): line=%s — %s",
+                    attempt, sandbox_result.error_line, sandbox_result.error_message,
                 )
+                if attempt < self._config.max_retries:
+                    messages = self._build_fix_messages(system_message, user_prompt, sandbox_result)
+                continue
+
+            # Шаг 2: ревью — проверяем, что код решает задачу
+            if self._reviewer is None:
+                logger.debug("ReviewAgent не подключён, пропускаем ревью.")
+                return code
+
+            review = await self._reviewer.review(user_prompt, code)
+            if review.is_approved:
+                logger.info("Код одобрен ревьюером на попытке %d", attempt)
+                return code
+
+            logger.info("Ревью отклонено (попытка %d): %s", attempt, review.comments)
+            if attempt < self._config.max_retries:
+                messages = self._build_review_fix_messages(system_message, user_prompt, review)
 
         logger.warning("Исчерпаны все %d попытки. Возвращаем последний вариант.", self._config.max_retries)
         return last_code
@@ -149,19 +166,39 @@ class AgentLoop:
 
     def _build_fix_messages(
         self,
-        previous_messages: list[dict],
-        bad_code: str,
+        system_message: dict,
+        user_prompt: str,
         validation: SandboxValidationResult,
     ) -> list[dict]:
-        """Расширяет диалог: добавляет ответ модели и запрос на исправление."""
-        fix_request = self._config.fix_prompt_template.format(
+        """Строит свежий диалог (sliding window) с контекстом ошибки sandbox.
+
+        Не накапливает историю — каждый retry начинается с чистого листа,
+        чтобы избежать роста контекста и context bleed от предыдущих попыток.
+        """
+        fix_context = self._config.fix_prompt_template.format(
             line=validation.error_line or "?",
             message=validation.error_message,
-            code=bad_code,
         )
-        messages = previous_messages + [
-            {"role": "assistant", "content": bad_code},
-            {"role": "user",      "content": fix_request},
+        messages = [
+            system_message,
+            {"role": "user", "content": f"{user_prompt}\n\n{fix_context}"},
+        ]
+        _log_messages(logger, messages)
+        return messages
+
+    def _build_review_fix_messages(
+        self,
+        system_message: dict,
+        user_prompt: str,
+        review: ReviewResult,
+    ) -> list[dict]:
+        """Строит свежий диалог (sliding window) с комментариями ревьюера."""
+        fix_context = self._config.review_fix_prompt_template.format(
+            comments=review.comments,
+        )
+        messages = [
+            system_message,
+            {"role": "user", "content": f"{user_prompt}\n\n{fix_context}"},
         ]
         _log_messages(logger, messages)
         return messages
@@ -169,23 +206,10 @@ class AgentLoop:
     # ── Валидация в sandbox ───────────────────────────────────────────────────
 
     async def _validate_in_sandbox(self, code: str) -> SandboxValidationResult:
-        """Валидирует код: сначала tree-sitter (быстро), затем Lua-sandbox (полно).
+        """Валидирует синтаксис кода через Lua-sandbox (LuaJ).
 
-        Если tree-sitter находит синтаксическую ошибку — HTTP-вызов пропускается.
         Если sandbox недоступен — считаем код валидным (graceful degradation).
         """
-        # Fast in-process check (tree-sitter)
-        ts_result = ts_check_syntax(code)
-        if not ts_result.is_valid:
-            logger.info(
-                "tree-sitter: синтаксическая ошибка line=%s — %s (пропускаем sandbox)",
-                ts_result.error_line, ts_result.error_message,
-            )
-            return SandboxValidationResult.failure(
-                message=ts_result.error_message,
-                line=ts_result.error_line,
-            )
-
         # Full LuaJ check via sandbox HTTP
         sandbox_url = f"{self._config.sandbox_host}/validate"
         try:
@@ -254,9 +278,9 @@ def _log_messages(log: logging.Logger, messages: list[dict]) -> None:
 
 
 def _format_chunks(chunks: list) -> str:
-    """Render retrieved chunks as valid Lua comment + code blocks."""
+    """Render retrieved chunks as Task/Code few-shot pairs."""
     parts = []
     for chunk in chunks:
-        header = f"-- Source: {chunk.source} :: {chunk.symbol}  [{chunk.kind}]"
+        header = f"-- Task: {chunk.symbol} [{chunk.kind}] | Source: {chunk.source}"
         parts.append(header + "\n" + chunk.text)
     return "\n\n---\n\n".join(parts)

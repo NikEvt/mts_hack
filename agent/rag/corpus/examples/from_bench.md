@@ -302,3 +302,152 @@ local from   = tostring(wf.vars.from_s)
 local to_str = tostring(wf.vars.to_s)
 return (s:gsub(from, to_str))
 ```
+
+## Рекурсивная функция Фибоначчи с ограничением глубины
+
+Написать рекурсивную функцию fibonacci с ограничением максимальной глубины рекурсии.
+
+```lua
+local function fibonacci(n, depth, max_depth)
+    depth = depth or 0
+    max_depth = max_depth or 12
+    if depth >= max_depth then
+        error(string.format("max recursion depth %d exceeded", max_depth))
+    end
+    if n <= 0 then return 0 end
+    if n == 1 then return 1 end
+    return fibonacci(n - 1, depth + 1, max_depth)
+         + fibonacci(n - 2, depth + 1, max_depth)
+end
+
+return fibonacci(tonumber(wf.vars.n_n) or 10)
+```
+
+## Рекурсивный факториал с ограничением глубины
+
+Вычислить факториал числа рекурсивно, ограничив глубину рекурсии значением max_depth.
+
+```lua
+local function factorial(n, depth, max_depth)
+    depth = depth or 0
+    max_depth = max_depth or 20
+    if depth >= max_depth then
+        error(string.format("max recursion depth %d exceeded", max_depth))
+    end
+    if n <= 1 then return 1 end
+    return n * factorial(n - 1, depth + 1, max_depth)
+end
+
+return factorial(tonumber(wf.vars.n_n) or 5)
+```
+
+## Бинарный поиск в отсортированном массиве
+
+Найти индекс элемента в отсортированном массиве. Вернуть nil если не найден.
+
+```lua
+local arr    = wf.vars.sorted_items
+local target = wf.vars.target
+local lo, hi = 1, #arr
+while lo <= hi do
+    local mid = math.floor((lo + hi) / 2)
+    if arr[mid] == target then
+        return mid
+    elseif arr[mid] < target then
+        lo = mid + 1
+    else
+        hi = mid - 1
+    end
+end
+return nil
+```
+
+## Insertion sort массива чисел
+
+Отсортировать массив чисел по возрастанию алгоритмом insertion sort.
+
+```lua
+local arr = {}
+for _, v in ipairs(wf.vars.numbers) do table.insert(arr, tonumber(v) or 0) end
+for i = 2, #arr do
+    local key = arr[i]
+    local j = i - 1
+    while j >= 1 and arr[j] > key do
+        arr[j + 1] = arr[j]
+        j = j - 1
+    end
+    arr[j + 1] = key
+end
+_utils.array.markAsArray(arr)
+return arr
+```
+
+## Пагинация массива
+
+Вернуть страницу элементов: page начиная с 1, page_size — размер страницы.
+
+```lua
+local arr       = wf.vars.items
+local page      = tonumber(wf.vars.page_n) or 1
+local page_size = tonumber(wf.vars.page_size_n) or 10
+local from      = (page - 1) * page_size + 1
+local to        = math.min(page * page_size, #arr)
+local result    = _utils.array.new()
+for i = from, to do
+    table.insert(result, arr[i])
+end
+return result
+```
+
+## Дедупликация массива объектов по ключу
+
+Оставить только первое вхождение каждого объекта с уникальным значением поля id.
+
+```lua
+local seen   = {}
+local result = _utils.array.new()
+for _, item in ipairs(wf.vars.items) do
+    local key = tostring(item.id)
+    if not seen[key] then
+        seen[key] = true
+        table.insert(result, item)
+    end
+end
+return result
+```
+
+## Накопительная сумма с условием (running total)
+
+Посчитать накопительную сумму числового поля amount только для элементов со статусом "paid".
+
+```lua
+local total = 0
+for _, item in ipairs(wf.vars.items) do
+    if item.status == "paid" then
+        total = total + (tonumber(item.amount) or 0)
+    end
+end
+return total
+```
+
+## Рекурсивное выравнивание вложенного массива
+
+Преобразовать вложенный массив любой глубины в плоский список.
+
+```lua
+local function flatten(t, result, depth)
+    result = result or _utils.array.new()
+    depth  = depth or 0
+    if depth > 10 then error("flatten: max depth exceeded") end
+    for _, v in ipairs(t) do
+        if type(v) == "table" then
+            flatten(v, result, depth + 1)
+        else
+            table.insert(result, v)
+        end
+    end
+    return result
+end
+
+return flatten(wf.vars.nested)
+```
