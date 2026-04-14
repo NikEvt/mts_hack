@@ -46,6 +46,50 @@ _STOPWORDS: frozenset[str] = frozenset({
 _CONTEXT_SUFFIX_RE = re.compile(r"\n\nКонтекст:\s*\{.*", re.DOTALL)
 _LUA_VERSION_RE = re.compile(r"[Ll]ua\s*([\d.]+)")
 
+# Task type patterns: granular operation type for few-shot selection.
+# First match wins. Order matters: more specific first.
+_TASK_TYPE_PATTERNS: list[tuple[str, list[str]]] = [
+    ("filter", [
+        r"\bфильтр", r"\bfilter\b", r"\bexclude\b", r"\binclude only\b",
+        r"\bоставь только", r"\bubrat", r"\bвключи только", r"\bисключи",
+    ]),
+    ("aggregate", [
+        r"\bсумм", r"\bsum\b", r"\bсчитай", r"\bcount\b", r"\bколичество",
+        r"\bсреднее", r"\baverage\b", r"\bavg\b", r"\bmax\b", r"\bmin\b",
+        r"\bмаксим", r"\bминим", r"\breduc", r"\bредукц",
+    ]),
+    ("transform", [
+        r"\bпреобразу", r"\bconvert\b", r"\bформат", r"\bformat\b",
+        r"\bmap\b", r"\bмапп", r"\bпримени", r"\bapply\b", r"\bнормализ",
+        r"\bnormaliz", r"\bзамен", r"\breplace\b",
+    ]),
+    ("date", [
+        r"\bISO\s*8601\b", r"\bunix\s*timestamp\b", r"os\.time",
+        r"\bдата\b", r"\bвремя\b", r"\btimestamp\b", r"\bdatetime\b",
+        r"\bdate\b", r"\bразниц.*дат", r"\bdate.*diff", r"\bвозраст",
+        r"\bage\b", r"\bдней", r"\bdays\b",
+    ]),
+    ("string", [
+        r"string\.", r"\bconcat\b", r"\bsplit\b", r"\bстрок",
+        r"\bsubstr", r"\bподстрок", r"\btrim\b", r"\bstrip\b",
+        r"\bзаглавн", r"\bupper\b", r"\blower\b", r"\bшаблон",
+    ]),
+    ("lookup", [
+        r"\bнайди\b", r"\bfind\b", r"\bпоиск\b", r"\bsearch\b",
+        r"\bпоследний\b", r"\blast\b", r"\bпервый\b", r"\bfirst\b",
+        r"\bget\b.*\bby\b", r"\bполучи\b", r"\bextract\b",
+    ]),
+    ("recursive", [
+        r"\bрекурс", r"\brecursi", r"\bфибоначч", r"\bfibonacci",
+        r"\bфакториал", r"\bfactorial", r"\bобход дерева", r"\btree.*traversal",
+        r"\bmemoiz", r"\bмемоиз",
+    ]),
+    ("validate", [
+        r"\bвалид", r"\bvalid", r"\bпроверь\b", r"\bcheck\b",
+        r"\bis\s+valid", r"\bявляется ли", r"\bсоответству",
+    ]),
+]
+
 # Framework hint patterns: (hint_name, list_of_patterns)
 _FRAMEWORK_PATTERNS: list[tuple[str, list[str]]] = [
     ("wf_vars", [
@@ -78,8 +122,9 @@ _FRAMEWORK_PATTERNS: list[tuple[str, list[str]]] = [
 @dataclass
 class NormalisedQuery:
     task_description: str
-    framework_hint: str      # "wf_vars" | "utils_array" | "datetime" | "string_ops" | "algorithms" | ""
-    lua_version: str         # "5.2" | ""
+    framework_hint: str  # "wf_vars" | "utils_array" | "datetime" | "string_ops" | "algorithms" | ""
+    task_type: str       # "filter" | "aggregate" | "transform" | "date" | "string" | "lookup" | "recursive" | "validate" | ""
+    lua_version: str     # "5.2" | ""
     keywords: list[str] = field(default_factory=list)
 
 
@@ -108,6 +153,16 @@ class QueryNormaliser:
             if framework_hint:
                 break
 
+        # 3b. Task type: granular operation type for few-shot selection (first match wins)
+        task_type = ""
+        for ttype, patterns in _TASK_TYPE_PATTERNS:
+            for pat in patterns:
+                if re.search(pat, task, re.IGNORECASE):
+                    task_type = ttype
+                    break
+            if task_type:
+                break
+
         # 4. Russian→English keyword substitution for BM25
         translated = self._translate(task)
 
@@ -128,6 +183,7 @@ class QueryNormaliser:
         return NormalisedQuery(
             task_description=task,
             framework_hint=framework_hint,
+            task_type=task_type,
             lua_version=lua_version,
             keywords=deduped,
         )

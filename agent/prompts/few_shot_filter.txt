@@ -1,0 +1,46 @@
+Examples (filtering tasks):
+
+Task: Отфильтруй элементы из массива, чтобы включить только те, у которых есть значения в полях Discount или Markdown.
+Context: {"wf": {"vars": {"parsedCsv": [{"SKU": "A001", "Discount": "10%", "Markdown": ""}, {"SKU": "A002", "Discount": "", "Markdown": "5%"}, {"SKU": "A003", "Discount": "", "Markdown": ""}]}}}
+Code:
+local result = _utils.array.new()
+local items = wf.vars.parsedCsv
+if items == nil then return result end
+for _, item in ipairs(items) do
+    local hasDiscount = item.Discount ~= nil and item.Discount ~= ""
+    local hasMarkdown = item.Markdown ~= nil and item.Markdown ~= ""
+    if hasDiscount or hasMarkdown then
+        table.insert(result, item)
+    end
+end
+return result
+
+---
+
+Task: Оставь только активных пользователей (поле active == true).
+Context: {"wf": {"vars": {"users": [{"name": "Alice", "active": true}, {"name": "Bob", "active": false}]}}}
+Code:
+local result = _utils.array.new()
+local users = wf.vars.users
+if users == nil then return result end
+for _, user in ipairs(users) do
+    if user.active == true then
+        table.insert(result, user)
+    end
+end
+return result
+
+---
+
+Task: Исключи из списка заказов те, у которых статус "cancelled".
+Context: {"wf": {"vars": {"orders": [{"id": 1, "status": "done"}, {"id": 2, "status": "cancelled"}]}}}
+Code:
+local result = _utils.array.new()
+local orders = wf.vars.orders
+if orders == nil then return result end
+for _, order in ipairs(orders) do
+    if order.status ~= "cancelled" then
+        table.insert(result, order)
+    end
+end
+return result

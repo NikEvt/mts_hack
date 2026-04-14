@@ -1,0 +1,30 @@
+Examples (date/time tasks):
+
+Task: Получи текущую дату в формате YYYY-MM-DD.
+Context: {}
+Code:
+local ts = os.time()
+local t = os.date("*t", ts)
+return string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+
+---
+
+Task: Преобразуй unix timestamp из wf.vars.ts в строку ISO 8601 (YYYY-MM-DDTHH:MM:SS).
+Context: {"wf": {"vars": {"ts": 1700000000}}}
+Code:
+local ts = tonumber(wf.vars.ts)
+if ts == nil then return nil end
+local t = os.date("*t", ts)
+return string.format("%04d-%02d-%02dT%02d:%02d:%02d",
+    t.year, t.month, t.day, t.hour, t.min, t.sec)
+
+---
+
+Task: Вычисли разницу в днях между двумя unix timestamp.
+Context: {"wf": {"vars": {"ts_start": 1700000000, "ts_end": 1700864000}}}
+Code:
+local ts1 = tonumber(wf.vars.ts_start)
+local ts2 = tonumber(wf.vars.ts_end)
+if ts1 == nil or ts2 == nil then return nil end
+local diff_seconds = math.abs(ts2 - ts1)
+return math.floor(diff_seconds / 86400)

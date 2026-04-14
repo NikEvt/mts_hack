@@ -1,0 +1,44 @@
+Examples (transform/map tasks):
+
+Task: Преобразуй каждый элемент массива prices, умножив на коэффициент factor.
+Context: {"wf": {"vars": {"prices": [100, 200, 300], "factor": 1.2}}}
+Code:
+local prices = wf.vars.prices
+local factor = tonumber(wf.vars.factor)
+if prices == nil or factor == nil then return _utils.array.new() end
+local result = _utils.array.new()
+for _, price in ipairs(prices) do
+    local p = tonumber(price)
+    if p ~= nil then
+        table.insert(result, p * factor)
+    end
+end
+return result
+
+---
+
+Task: Извлеки из массива объектов только поля name и email в новый массив.
+Context: {"wf": {"vars": {"users": [{"name": "Alice", "email": "a@x.com", "age": 30}]}}}
+Code:
+local users = wf.vars.users
+if users == nil then return _utils.array.new() end
+local result = _utils.array.new()
+for _, user in ipairs(users) do
+    table.insert(result, { name = user.name, email = user.email })
+end
+return result
+
+---
+
+Task: Переведи все строки массива tags в верхний регистр.
+Context: {"wf": {"vars": {"tags": ["lua", "lowcode", "mts"]}}}
+Code:
+local tags = wf.vars.tags
+if tags == nil then return _utils.array.new() end
+local result = _utils.array.new()
+for _, tag in ipairs(tags) do
+    if type(tag) == "string" then
+        table.insert(result, string.upper(tag))
+    end
+end
+return result

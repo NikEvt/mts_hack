@@ -19,7 +19,7 @@ import itertools
 import os
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import httpx
 from rich.console import Console
@@ -33,7 +33,9 @@ from rich.text import Text
 from rich.theme import Theme
 
 AGENT_BASE = os.getenv("AGENT_URL", "http://localhost:8080").rstrip("/")
-REQUEST_TIMEOUT = 180.0
+# Таймаут на чтение ответа (модель может генерировать долго на холодном старте).
+# Переопределяется: AGENT_TIMEOUT=600 python cli/demo.py
+REQUEST_TIMEOUT = float(os.getenv("AGENT_TIMEOUT", "300"))
 
 _THEME = Theme({
     "ok":    "bold green",
@@ -47,15 +49,17 @@ _THEME = Theme({
 })
 console = Console(theme=_THEME, highlight=False)
 
-# Стадии при первом запросе (генерация с нуля)
+# Стадии при первом запросе.
+# Первая стадия покрывает clarification-check (LLM-вызов) + начало RAG.
+# Если агент задаёт уточняющий вопрос — ответ придёт во время первых двух стадий.
 _STAGES_GENERATE: list[tuple[str, str, float]] = [
     ("📋", "Анализирую задачу",                    0.0),
-    ("🔍", "Ищу примеры в базе знаний",             1.5),
-    ("✍️ ", "Генерирую Lua-код",                    4.0),
-    ("🧪", "Валидирую синтаксис",                  11.0),
-    ("🔎", "Ревьюирую результат",                  16.0),
-    ("🔄", "Дорабатываю код  [dim]· попытка 2[/]", 25.0),
-    ("🔄", "Дорабатываю код  [dim]· попытка 3[/]", 38.0),
+    ("🔍", "Ищу примеры в базе знаний",             5.0),
+    ("✍️ ", "Генерирую Lua-код",                    8.0),
+    ("🧪", "Валидирую синтаксис",                  18.0),
+    ("🔎", "Ревьюирую результат",                  24.0),
+    ("🔄", "Дорабатываю код  [dim]· попытка 2[/]", 34.0),
+    ("🔄", "Дорабатываю код  [dim]· попытка 3[/]", 50.0),
 ]
 
 # Стадии при повторном запросе (фидбек / ответ на clarification)
@@ -191,18 +195,26 @@ def show_rule(text: str = "") -> None:
 
 async def _do_request(
     client: httpx.AsyncClient,
-    session: Session,
     **kwargs,
 ) -> dict | None:
     """Выполняет запрос с обработкой ошибок. Возвращает None при ошибке."""
+    t_start = time.monotonic()
     try:
         return await generate(client, **kwargs)
     except httpx.HTTPStatusError as exc:
         show_error(f"HTTP {exc.response.status_code}: {exc.response.text[:200]}")
     except httpx.ConnectError:
-        show_error(f"Агент недоступен: {AGENT_BASE}")
+        show_error(f"Агент недоступен ({AGENT_BASE}). Проверьте docker compose up -d")
     except httpx.TimeoutException:
-        show_error(f"Таймаут ({REQUEST_TIMEOUT:.0f}s). Попробуйте снова.")
+        waited = time.monotonic() - t_start
+        show_error(
+            f"Нет ответа за {waited:.0f}s (лимит {REQUEST_TIMEOUT:.0f}s). "
+            f"Модель может быть на холодном старте — проверьте: docker compose logs agent"
+        )
+    except httpx.NetworkError as exc:
+        show_error(f"Соединение разорвано: {exc}")
+    except Exception as exc:
+        show_error(f"Неожиданная ошибка: {type(exc).__name__}: {exc}")
     return None
 
 
@@ -225,13 +237,13 @@ async def interactive(client: httpx.AsyncClient) -> None:
         if session.pending_question:
             # Агент ждёт ответа — показываем вопрос и просим ответ
             show_clarification(session.pending_question, session.original_prompt)
-            user_input = Prompt.ask("  [q]↳ Ответ[/q]").strip()
+            user_input = Prompt.ask("  [q]↳ Ответ[/q]", console=console).strip()
             if not user_input or user_input.lower() in ("exit", "quit", "q"):
                 break
             session.pending_question = ""
             t0 = time.monotonic()
             data = await _do_request(
-                client, session,
+                client,
                 prompt=session.original_prompt,
                 session_id=session.session_id,
                 feedback=user_input,
@@ -243,7 +255,7 @@ async def interactive(client: httpx.AsyncClient) -> None:
         elif session.last_code:
             # Код уже есть — ждём фидбек
             show_hint("Введите фидбек  ·  [dim]new — новая задача  ·  exit — выход[/dim]")
-            user_input = Prompt.ask("  [mark]❯[/mark]").strip()
+            user_input = Prompt.ask("  [mark]❯[/mark]", console=console).strip()
             if not user_input or user_input.lower() in ("exit", "quit", "q"):
                 break
             if user_input.lower() in ("new", "n", "нью", "новая"):
@@ -255,7 +267,7 @@ async def interactive(client: httpx.AsyncClient) -> None:
                 continue
             t0 = time.monotonic()
             data = await _do_request(
-                client, session,
+                client,
                 prompt=session.original_prompt,
                 session_id=session.session_id,
                 feedback=user_input,
@@ -266,13 +278,13 @@ async def interactive(client: httpx.AsyncClient) -> None:
 
         else:
             # Первый запрос в сессии
-            user_input = Prompt.ask("  [mark]❯[/mark]").strip()
+            user_input = Prompt.ask("  [mark]❯[/mark]", console=console).strip()
             if not user_input or user_input.lower() in ("exit", "quit", "q"):
                 break
             session.original_prompt = user_input
             t0 = time.monotonic()
             data = await _do_request(
-                client, session,
+                client,
                 prompt=user_input,
                 is_followup=False,
             )
@@ -298,7 +310,7 @@ async def one_shot(client: httpx.AsyncClient, prompt: str) -> None:
     session = Session(original_prompt=prompt)
 
     t0 = time.monotonic()
-    data = await _do_request(client, session, prompt=prompt, is_followup=False)
+    data = await _do_request(client, prompt=prompt, is_followup=False)
     if data is None:
         sys.exit(1)
 
@@ -311,13 +323,13 @@ async def one_shot(client: httpx.AsyncClient, prompt: str) -> None:
         show_clarification(clarification, prompt)
 
         while session.pending_question:
-            user_input = Prompt.ask("  [q]↳ Ответ[/q]").strip()
+            user_input = Prompt.ask("  [q]↳ Ответ[/q]", console=console).strip()
             if not user_input or user_input.lower() in ("exit", "quit", "q"):
                 return
             session.pending_question = ""
             t0 = time.monotonic()
             data = await _do_request(
-                client, session,
+                client,
                 prompt=session.original_prompt,
                 session_id=session.session_id,
                 feedback=user_input,
@@ -371,7 +383,10 @@ async def health_check(client: httpx.AsyncClient) -> bool:
 
 async def main() -> None:
     print_banner()
-    async with httpx.AsyncClient() as client:
+    # connect=10s (агент не отвечает на коннект → быстрая ошибка)
+    # read=REQUEST_TIMEOUT (модель генерирует долго → ждём)
+    _timeout = httpx.Timeout(connect=10.0, read=REQUEST_TIMEOUT, write=10.0, pool=10.0)
+    async with httpx.AsyncClient(timeout=_timeout) as client:
         if not await health_check(client):
             sys.exit(1)
 

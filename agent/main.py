@@ -1,27 +1,14 @@
 """
 FastAPI-приложение LocalScript Agent.
 
-Точка входа сервиса. Отвечает за:
-  - HTTP-эндпоинт POST /generate (контракт с жюри)
-  - HTTP-эндпоинт GET /health (для docker-compose healthcheck)
-  - Жизненный цикл ресурсов: создание и закрытие HTTP-клиентов
-
-Агентность (сессионный цикл):
-  Эндпоинт /generate поддерживает три режима работы:
-    1. Первый вызов (без session_id): создаёт сессию, при неоднозначном промпте
-       возвращает уточняющий вопрос в поле clarification (code = "").
-    2. Ответ на уточнение (session_id + feedback, last_code == ""):
-       сохраняет ответ пользователя, запускает генерацию с контекстом.
-    3. Фидбек на код (session_id + feedback, last_code != ""):
-       добавляет замечания в историю, перегенерирует с учётом правок.
-    4. Повторный запрос без feedback: возвращает последний результат.
-
-  Поля session_id и feedback в запросе опциональны — API backward-compatible.
+Эндпоинты:
+  POST /generate — генерация Lua-кода; поддерживает сессионный диалог
+                   (session_id + feedback) и stateless-режим.
+  GET  /health   — healthcheck для docker-compose.
 """
 
 import asyncio
 import logging
-import os
 from contextlib import asynccontextmanager
 
 import httpx
@@ -34,17 +21,6 @@ from config import AgentConfig, load_config
 from llm_client import ModelNotReadyError, OllamaClient
 from review_agent import ReviewAgent
 from session_store import SessionData, SessionStore
-
-
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO").upper(),
-    format="%(asctime)s  %(levelname)-8s  %(name)s — %(message)s",
-    datefmt="%H:%M:%S",
-)
-logger = logging.getLogger(__name__)
-
-
-# ── Pydantic-схемы (контракт API по OpenAPI-спеке) ───────────────────────────
 
 
 class GenerateRequest(BaseModel):
@@ -60,19 +36,21 @@ class GenerateResponse(BaseModel):
     iteration: int = Field(1, description="Номер итерации генерации")
 
 
-# ── Жизненный цикл приложения ─────────────────────────────────────────────────
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Инициализация при старте и очистка при shutdown."""
     config: AgentConfig = load_config()
+
+    logging.basicConfig(
+        level=config.log_level.upper(),
+        format="%(asctime)s  %(levelname)-8s  %(name)s — %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    logger = logging.getLogger(__name__)
     logger.info("Конфиг загружен. Модель: %s | Ollama: %s", config.model, config.ollama_host)
 
     llm = OllamaClient(config)
     sandbox_http = httpx.AsyncClient()
 
-    # Инициализируем RAG-ретривер если включён
     retriever = None
     if config.rag_enabled:
         try:
@@ -85,29 +63,28 @@ async def lifespan(app: FastAPI):
                 embedder=embedder,
                 top_k=config.rag_top_k,
                 score_threshold=config.rag_score_threshold,
+                token_budget=config.rag_token_budget,
             )
             logger.info("RAG включён. Qdrant: %s | Коллекция: %s", config.qdrant_url, config.qdrant_collection)
         except Exception as exc:
             logger.warning("RAG инициализация не удалась (%s). Работаем без RAG.", exc)
-            retriever = None
 
     reviewer = ReviewAgent(llm=llm, config=config)
     agent = AgentLoop(llm=llm, config=config, http=sandbox_http, retriever=retriever, reviewer=reviewer)
 
-    # Сессионный слой и агент уточнений (только если агентность включена)
     eviction_task = None
     if config.agentic_enabled:
         session_store = SessionStore(ttl_seconds=config.session_ttl_seconds)
         clarification_agent = ClarificationAgent(llm=llm, config=config)
         eviction_task = asyncio.create_task(
-            _run_eviction_loop(session_store, interval=60),
+            _run_eviction_loop(session_store),
             name="session-eviction",
         )
-        logger.info("Агентность включена: сессии и уточняющие вопросы активны.")
+        logger.info("Агентность включена.")
     else:
         session_store = None
         clarification_agent = None
-        logger.info("Агентность отключена (agentic_enabled=false). Stateless-режим.")
+        logger.info("Агентность отключена (stateless-режим).")
 
     try:
         await llm.ensure_model_ready()
@@ -124,7 +101,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    logger.info("Завершение работы. Закрываем HTTP-клиенты.")
+    logger.info("Завершение работы.")
     if eviction_task is not None:
         eviction_task.cancel()
     await llm.close()
@@ -140,17 +117,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-
-# ── Эндпоинты ─────────────────────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
 
 
 @app.post("/generate", response_model=GenerateResponse)
 async def generate(request: GenerateRequest) -> GenerateResponse:
-    """Генерирует Lua-код по описанию задачи на естественном языке.
-
-    Поддерживает многоитерационный диалог через опциональные поля
-    session_id и feedback. Без этих полей работает как прежде — stateless.
-    """
     logger.info(
         "POST /generate | session=%s | feedback=%s | prompt: %.80s…",
         request.session_id,
@@ -160,7 +131,6 @@ async def generate(request: GenerateRequest) -> GenerateResponse:
 
     agent: AgentLoop = app.state.agent
 
-    # ── Stateless-режим (agentic_enabled=false) ───────────────────────────────
     if app.state.session_store is None:
         try:
             code = await agent.generate(request.prompt)
@@ -175,7 +145,6 @@ async def generate(request: GenerateRequest) -> GenerateResponse:
     store: SessionStore = app.state.session_store
     clarification_agent: ClarificationAgent = app.state.clarification_agent
 
-    # ── Продолжение существующей сессии ───────────────────────────────────────
     if request.session_id is not None:
         session = await store.get(request.session_id)
 
@@ -185,14 +154,9 @@ async def generate(request: GenerateRequest) -> GenerateResponse:
                     status_code=400,
                     detail="Session not found or expired. Provide prompt to start a new session.",
                 )
-            logger.warning(
-                "Session %s not found/expired. Treating as first call.",
-                request.session_id,
-            )
+            logger.warning("Session %s not found/expired. Treating as first call.", request.session_id)
             return await _handle_first_call(request, store, clarification_agent, agent)
 
-        # Ветка А: last_code == "" → сессия создана, но кода ещё нет.
-        # feedback содержит ответ пользователя на уточняющий вопрос.
         if session.last_code == "" and request.feedback is not None:
             logger.info("Session %s: clarification answer received.", request.session_id)
             await store.add_clarification(
@@ -203,14 +167,12 @@ async def generate(request: GenerateRequest) -> GenerateResponse:
             session = await store.get(request.session_id)
             return await _handle_generate(session, store, agent)
 
-        # Ветка Б: last_code != "" и есть фидбек → перегенерация с правками
         if request.feedback is not None:
             logger.info("Session %s: feedback received (iteration %d).", request.session_id, session.iteration)
             await store.add_feedback(request.session_id, request.feedback)
             session = await store.get(request.session_id)
             return await _handle_generate(session, store, agent)
 
-        # Ветка В: session_id без feedback → вернуть последний результат
         logger.info("Session %s: returning cached result.", request.session_id)
         return GenerateResponse(
             code=session.last_code,
@@ -218,17 +180,12 @@ async def generate(request: GenerateRequest) -> GenerateResponse:
             iteration=session.iteration,
         )
 
-    # ── Первый вызов (нет session_id) ─────────────────────────────────────────
     return await _handle_first_call(request, store, clarification_agent, agent)
 
 
 @app.get("/health")
 async def health() -> dict:
-    """Healthcheck для docker-compose и мониторинга."""
     return {"status": "ok"}
-
-
-# ── Вспомогательные функции ───────────────────────────────────────────────────
 
 
 async def _handle_first_call(
@@ -237,31 +194,23 @@ async def _handle_first_call(
     clarification_agent: ClarificationAgent,
     agent: AgentLoop,
 ) -> GenerateResponse:
-    """Создаёт сессию, при неоднозначном промпте задаёт уточнение, иначе генерирует."""
     session = await store.create(original_prompt=request.prompt)
-
     clarification_result = await clarification_agent.check(request.prompt)
 
     if clarification_result.needs_clarification:
-        # Сохраняем вопрос с пустым ответом (placeholder) — будет заполнен при следующем вызове
         await store.add_clarification(
             session.session_id,
             question=clarification_result.question,
             answer="",
         )
-        logger.info(
-            "Session %s: clarification requested — %s",
-            session.session_id,
-            clarification_result.question,
-        )
+        logger.info("Session %s: clarification requested — %s", session.session_id, clarification_result.question)
         return GenerateResponse(
-            code="",  # контракт требует поле code; пустая строка валидна
+            code="",
             session_id=session.session_id,
             clarification=clarification_result.question,
             iteration=1,
         )
 
-    # Промпт однозначен → генерируем сразу
     return await _handle_generate(session, store, agent)
 
 
@@ -270,7 +219,6 @@ async def _handle_generate(
     store: SessionStore,
     agent: AgentLoop,
 ) -> GenerateResponse:
-    """Запускает AgentLoop с сессионным контекстом и сохраняет результат."""
     ctx = SessionContext(
         original_prompt=session.original_prompt,
         clarifications=[(q, a) for q, a in session.clarifications if a],
@@ -279,10 +227,7 @@ async def _handle_generate(
     )
 
     try:
-        code = await agent.generate(
-            user_prompt=session.original_prompt,
-            session_context=ctx,
-        )
+        code = await agent.generate(user_prompt=session.original_prompt, session_context=ctx)
     except ModelNotReadyError as exc:
         logger.error("Модель недоступна: %s", exc)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -292,20 +237,11 @@ async def _handle_generate(
 
     current_iteration = session.iteration
     await store.update(session.session_id, last_code=code, iteration=current_iteration + 1)
-
-    logger.info(
-        "Session %s: code generated (iteration %d, %d chars).",
-        session.session_id, current_iteration, len(code),
-    )
-    return GenerateResponse(
-        code=code,
-        session_id=session.session_id,
-        iteration=current_iteration,
-    )
+    logger.info("Session %s: code generated (iteration %d, %d chars).", session.session_id, current_iteration, len(code))
+    return GenerateResponse(code=code, session_id=session.session_id, iteration=current_iteration)
 
 
 async def _run_eviction_loop(store: SessionStore, interval: int = 60) -> None:
-    """Background task: периодически удаляет протухшие сессии."""
     try:
         while True:
             await asyncio.sleep(interval)
