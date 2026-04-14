@@ -98,7 +98,7 @@ def load_config() -> AgentConfig:
         review_prompt_template=prompts.get("review", "").strip(),
         review_fix_prompt_template=prompts.get("review_fix", "").strip(),
         review_num_predict=int(raw.get("review_num_predict", 128)),
-        agentic_enabled=_parse_bool(os.getenv("AGENTIC_ENABLED", str(raw.get("agentic_enabled", True)))),
+        agentic_enabled=_parse_bool(os.getenv("AGENTIC_ENABLED", str(raw.get("agentic_enabled", False)))),
         session_ttl_seconds=int(raw.get("session_ttl_seconds", 900)),
         clarification_system_prompt=prompts.get("clarification_system", "").strip(),
         clarification_prompt_template=prompts.get("clarification", "").strip(),
