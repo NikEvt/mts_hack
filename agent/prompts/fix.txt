@@ -1,8 +1,0 @@
-The Lua code below has an error. Fix it.
-
-Error at line {line}: {message}
-
-Previous code:
-{code}
-
-Output ONLY the corrected Lua code. No explanations.

@@ -1,0 +1,37 @@
+Examples (lookup/search tasks):
+
+Task: Из полученного списка email получи последний.
+Context: {"wf": {"vars": {"emails": ["user1@example.com", "user2@example.com", "user3@example.com"]}}}
+Code:
+local emails = wf.vars.emails
+if emails == nil or #emails == 0 then return nil end
+return emails[#emails]
+
+---
+
+Task: Найди в массиве orders первый заказ со статусом "pending".
+Context: {"wf": {"vars": {"orders": [{"id": 1, "status": "done"}, {"id": 2, "status": "pending"}]}}}
+Code:
+local orders = wf.vars.orders
+if orders == nil then return nil end
+for _, order in ipairs(orders) do
+    if order.status == "pending" then
+        return order
+    end
+end
+return nil
+
+---
+
+Task: Получи значение поля price из объекта product по ключу id == target_id.
+Context: {"wf": {"vars": {"products": [{"id": 1, "price": 99}, {"id": 2, "price": 150}], "target_id": 2}}}
+Code:
+local products = wf.vars.products
+local target = tonumber(wf.vars.target_id)
+if products == nil or target == nil then return nil end
+for _, product in ipairs(products) do
+    if tonumber(product.id) == target then
+        return product.price
+    end
+end
+return nil

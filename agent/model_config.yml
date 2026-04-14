@@ -1,33 +1,61 @@
 # ═══════════════════════════════════════════════════════════════
-#  LocalScript — единый конфиг модели и промптов
-#  Используется: eval/run_eval.py, agent/, docker-compose (MODEL_NAME)
-#  Запуск:  make up     — поднять Ollama и скачать модель
-#           make eval   — прогнать публичную выборку
+#  LocalScript — единый конфиг агента
+#  Все параметры, перечисленные ниже, можно переопределить env-переменными.
+#  Именно здесь меняй model, log_level, agentic_enabled и прочие настройки.
+#  Запуск: make up | make eval
 # ═══════════════════════════════════════════════════════════════
 
 # ── Модель ──────────────────────────────────────────────────────
 # Основная (~4.5 GB VRAM, с num_ctx=4096 → ~6-7 GB)
 model: hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L
-
-# Запасная (если 7B не влезет в VRAM)
+# Запасная (если 7B не влезет в 8 GB VRAM)
 # model: qwen2.5-coder:3b-instruct-q8_0
 
 ollama_host: http://localhost:11434
 
 # ── Параметры генерации ─────────────────────────────────────────
-num_ctx: 4096        # размер контекста
-num_predict: 256     # жёсткий потолок токенов в ответе
-temperature: 0.1     # низкая = детерминированный вывод
+num_ctx: 4096       # размер контекста (токены)
+num_predict: 256    # жёсткий потолок токенов в ответе
+temperature: 0.1
 top_p: 0.9
 repeat_penalty: 1.1
 
-# ── Параметры agent loop ────────────────────────────────────────
-max_retries: 3
+# ── Рантайм ────────────────────────────────────────────────────
+# Уровень логирования. Переопределяется: LOG_LEVEL=DEBUG
+log_level: INFO
+# Внутренний Lua-sandbox. Переопределяется: SANDBOX_HOST=http://...
+sandbox_host: http://localhost:8081
 sandbox_timeout_ms: 5000
-review_num_predict: 128   # для ревью достаточно: APPROVED/REJECTED + несколько строк
+
+# ── Agent loop ──────────────────────────────────────────────────
+# Агентный режим (сессии, уточнения). Переопределяется: AGENTIC_ENABLED=true
+agentic_enabled: true
+session_ttl_seconds: 900
+max_retries: 3
+# Сколько раз догенерировать если done_reason=length
+max_continuations: 2
+review_num_predict: 128
+clarification_num_predict: 64
+
+# ── Качество генерации ──────────────────────────────────────────
+# Максимум строк на один RAG-чанк в system prompt (срезает шум)
+chunk_max_lines: 30
+
+# ── RAG ─────────────────────────────────────────────────────────
+# Переопределяется: RAG_ENABLED=true, QDRANT_URL=http://qdrant:6333
+rag:
+  enabled: true
+  qdrant_url: http://localhost:6333
+  collection: lua_rag
+  embedding_model: BAAI/bge-small-en-v1.5
+  embedding_device: cpu   # cpu — GPU оставить Ollama
+  top_k: 5
+  score_threshold: 0.45
+  # Суммарный лимит символов по всем retrieved-чанкам
+  token_budget: 2000
 
 # ── Промпты ─────────────────────────────────────────────────────
-# Меняй здесь — изменения сразу подхватываются eval и agent.
+
 prompts:
 
   system: |
@@ -45,6 +73,18 @@ prompts:
     - Do NOT use JsonPath ($. syntax) — use direct Lua field access (wf.vars.field)
     - Scripts run inside a JSON string: lua{-- code here }lua
 
+    Defensive coding (MANDATORY):
+    - ALWAYS guard against nil before accessing fields: if val == nil then return nil end
+    - ALWAYS check type when input may be string or number: use tonumber() / tostring()
+    - For arrays: if the variable may be nil or empty return an empty _utils.array.new() not nil
+    - Never assume an array index exists — check #arr > 0 before accessing arr[1] or arr[#arr]
+    - If a required field is missing or wrong type, return nil (not error(), not 0, not "")
+
+    Before writing the final code, verify mentally:
+    1. Does the code handle nil input without crashing?
+    2. Does every return path produce the correct type?
+    3. Are array accesses guarded?
+
     {retrieved_context}
 
   few_shot: |
@@ -53,14 +93,18 @@ prompts:
     Task: Из полученного списка email получи последний.
     Context: {"wf": {"vars": {"emails": ["user1@example.com", "user2@example.com"]}}}
     Code:
-    return wf.vars.emails[#wf.vars.emails]
+    local emails = wf.vars.emails
+    if emails == nil or #emails == 0 then return nil end
+    return emails[#emails]
 
     ---
 
     Task: Увеличивай значение переменной try_count_n на каждой итерации
     Context: {"wf": {"vars": {"try_count_n": 3}}}
     Code:
-    return wf.vars.try_count_n + 1
+    local val = tonumber(wf.vars.try_count_n)
+    if val == nil then return nil end
+    return val + 1
 
     ---
 
@@ -69,13 +113,14 @@ prompts:
     Code:
     local result = _utils.array.new()
     local items = wf.vars.parsedCsv
-
+    if items == nil then return result end
     for _, item in ipairs(items) do
-        if (item.Discount ~= "" and item.Discount ~= nil) or (item.Markdown ~= "" and item.Markdown ~= nil) then
+        local hasDiscount = item.Discount ~= nil and item.Discount ~= ""
+        local hasMarkdown = item.Markdown ~= nil and item.Markdown ~= ""
+        if hasDiscount or hasMarkdown then
             table.insert(result, item)
         end
     end
-
     return result
 
   fix: |
@@ -83,10 +128,10 @@ prompts:
     Write the corrected Lua code from scratch. Output ONLY the code.
 
   review_system: |
-    You are a strict code reviewer for a LowCode Lua platform.
-    Verify that the code satisfies EVERY requirement in the task.
+    You are a code reviewer for a LowCode Lua platform.
+    Verify that the code satisfies the requirements EXPLICITLY stated in the task.
+    Do NOT infer or add requirements that are not clearly written in the task description.
     Your response MUST start with APPROVED or REJECTED on the very first line.
-    Never approve code that is missing any stated algorithm, constraint, or limit.
 
   review: |
     Task: {task}
@@ -95,27 +140,42 @@ prompts:
     {code}
 
     First line: APPROVED or REJECTED.
-    APPROVED — every requirement in the task is satisfied.
-    REJECTED — one or more requirements are missing. List what is wrong after the verdict.
+    APPROVED — the code correctly solves what the task explicitly asks for.
+    REJECTED — the code is missing or incorrectly implements something EXPLICITLY stated in the task. List only those issues after the verdict.
 
     Rules:
-    - "recursive" means the function calls itself — iterative loop is REJECTED.
-    - "depth limit N" means there is an explicit depth check — missing check is REJECTED.
-    - Wrong variable names or return type is REJECTED.
+    - Only check requirements that are EXPLICITLY written in the task. Do NOT add implied or inferred requirements.
+    - If the task says "recursive", the function must call itself. If the task does NOT say "recursive", any correct solution is acceptable.
+    - If the task says "depth limit N", there must be an explicit depth check. If the task does NOT mention depth, do not require it.
+    - Wrong variable names or return type stated in the task is REJECTED.
 
   review_fix: |
     Previous attempt was rejected by the reviewer:
     {comments}
-    Write the corrected Lua code from scratch. Output ONLY the code.
 
-# ── RAG (Retrieval-Augmented Generation) ────────────────────────────────────
-# Set enabled: true after running: python -m rag.indexer --corpus ./rag/corpus
-# Override at runtime: RAG_ENABLED=true, QDRANT_URL=http://qdrant:6333
-rag:
-  enabled: true
-  qdrant_url: http://localhost:6333
-  collection: lua_rag
-  embedding_model: BAAI/bge-small-en-v1.5
-  embedding_device: cpu    # "cpu" keeps GPU free for Ollama
-  top_k: 5
-  score_threshold: 0.45
+    Rejected code:
+    {code}
+
+    Write the corrected Lua code from scratch addressing the reviewer's comments. Output ONLY the code.
+
+  clarification_system: |
+    You are a task analyst for a Lua code generation service.
+    Your ONLY job is to decide if the user's task description is ambiguous
+    in a way that would prevent generating correct code.
+
+    Reply with exactly ONE of:
+    CLEAR
+      — the task has enough information to generate code correctly.
+    QUESTION: <one concise sentence>
+      — one critical piece of information is missing (e.g. which variable
+        to use, what data structure is expected, what the return value should be).
+
+    Do NOT ask about Lua syntax, platform rules, or implementation details —
+    those are handled by the code generator. Only ask if the task's INTENT is unclear.
+    Do NOT ask if the task is straightforward, even if short.
+
+  clarification: |
+    Task: {prompt}
+
+    Is this task clear enough to generate correct Lua code?
+    Reply with CLEAR or QUESTION: <one concise sentence>.

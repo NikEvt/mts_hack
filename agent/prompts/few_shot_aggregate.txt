@@ -1,0 +1,40 @@
+Examples (aggregation tasks):
+
+Task: Посчитай сумму поля amount по всем заказам.
+Context: {"wf": {"vars": {"orders": [{"amount": 100}, {"amount": 250}, {"amount": 75}]}}}
+Code:
+local orders = wf.vars.orders
+if orders == nil then return 0 end
+local total = 0
+for _, order in ipairs(orders) do
+    local val = tonumber(order.amount)
+    if val ~= nil then
+        total = total + val
+    end
+end
+return total
+
+---
+
+Task: Найди максимальное значение поля score среди всех участников.
+Context: {"wf": {"vars": {"participants": [{"name": "A", "score": 88}, {"name": "B", "score": 95}, {"name": "C", "score": 72}]}}}
+Code:
+local participants = wf.vars.participants
+if participants == nil or #participants == 0 then return nil end
+local maxScore = tonumber(participants[1].score)
+for i = 2, #participants do
+    local s = tonumber(participants[i].score)
+    if s ~= nil and s > maxScore then
+        maxScore = s
+    end
+end
+return maxScore
+
+---
+
+Task: Посчитай количество элементов массива items.
+Context: {"wf": {"vars": {"items": ["a", "b", "c"]}}}
+Code:
+local items = wf.vars.items
+if items == nil then return 0 end
+return #items

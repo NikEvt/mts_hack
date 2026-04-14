@@ -34,6 +34,8 @@ services:
     build: ./agent
     ports:
       - "8080:8080"
+    volumes:
+      - ./agent/model_config.yml:/app/model_config.yml:ro
     environment:
       OLLAMA_HOST: http://ollama:11434
       SANDBOX_HOST: http://lua-sandbox:8081
