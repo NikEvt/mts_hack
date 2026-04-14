@@ -12,6 +12,7 @@
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -59,6 +60,13 @@ class AgentConfig:
     rag_top_k: int = 5
     rag_score_threshold: float = 0.45
 
+    # Clarification agent / session loop (агентность)
+    agentic_enabled: bool = True
+    session_ttl_seconds: int = 900
+    clarification_system_prompt: str = ""
+    clarification_prompt_template: str = ""
+    clarification_num_predict: int = 64
+
 
 def load_config() -> AgentConfig:
     """Читает model_config.yml и применяет env-переменные поверх.
@@ -90,7 +98,12 @@ def load_config() -> AgentConfig:
         review_prompt_template=prompts.get("review", "").strip(),
         review_fix_prompt_template=prompts.get("review_fix", "").strip(),
         review_num_predict=int(raw.get("review_num_predict", 128)),
-        rag_enabled=os.getenv("RAG_ENABLED", str(rag.get("enabled", False))).lower() == "true",
+        agentic_enabled=_parse_bool(os.getenv("AGENTIC_ENABLED", str(raw.get("agentic_enabled", True)))),
+        session_ttl_seconds=int(raw.get("session_ttl_seconds", 900)),
+        clarification_system_prompt=prompts.get("clarification_system", "").strip(),
+        clarification_prompt_template=prompts.get("clarification", "").strip(),
+        clarification_num_predict=int(raw.get("clarification_num_predict", 64)),
+        rag_enabled=_parse_bool(os.getenv("RAG_ENABLED", str(rag.get("enabled", False)))),
         qdrant_url=os.getenv("QDRANT_URL", rag.get("qdrant_url", "http://localhost:6333")),
         qdrant_collection=rag.get("collection", "lua_rag"),
         embedding_model=rag.get("embedding_model", "BAAI/bge-small-en-v1.5"),
@@ -100,6 +113,10 @@ def load_config() -> AgentConfig:
     )
 
 
-def _load_yaml(path: Path) -> dict:
+def _parse_bool(val: str) -> bool:
+    return str(val).lower() not in ("false", "0", "no", "")
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)

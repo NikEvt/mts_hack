@@ -17,6 +17,7 @@ Sandbox и RAG намеренно опциональны: если сервис 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import httpx
@@ -28,6 +29,20 @@ from review_agent import ReviewAgent, ReviewResult
 
 if TYPE_CHECKING:
     from rag.retriever import HybridRetriever
+
+
+@dataclass
+class SessionContext:
+    """Снимок сессии, передаваемый в AgentLoop.generate().
+
+    Содержит историю уточнений и фидбека, накопленную в SessionStore.
+    Иммутабелен с точки зрения AgentLoop — только для чтения.
+    """
+
+    original_prompt: str
+    clarifications: list[tuple[str, str]] = field(default_factory=list)  # [(q, a), ...]
+    feedback_history: list[str] = field(default_factory=list)
+    iteration: int = 1
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +95,7 @@ class AgentLoop:
         else:
             self._normaliser = None
 
-    async def generate(self, user_prompt: str) -> str:
+    async def generate(self, user_prompt: str, session_context: SessionContext | None = None) -> str:
         """Генерирует Lua-код по описанию задачи на естественном языке.
 
         Выполняет до max_retries попыток. При каждой неудачной попытке
@@ -93,7 +108,7 @@ class AgentLoop:
             Строка с Lua-кодом. Всегда возвращает что-то — в худшем случае
             последний сгенерированный вариант.
         """
-        messages = await self._build_initial_messages(user_prompt)
+        messages = await self._build_initial_messages(user_prompt, session_context)
         system_message = messages[0]  # сохраняем для sliding window
         last_code = ""
 
@@ -104,6 +119,9 @@ class AgentLoop:
             logger.debug("Метрики генерации: %s", stats)
 
             code = extract_lua_code(raw_response)
+            if not code.strip():
+                logger.warning("Попытка %d: LLM вернул пустой код, пропускаем.", attempt)
+                continue
             last_code = code
             logger.info(
                 "Код сгенерирован (попытка %d, %d симв.): %s",
@@ -134,15 +152,23 @@ class AgentLoop:
 
             logger.info("Ревью отклонено (попытка %d): %s", attempt, review.comments)
             if attempt < self._config.max_retries:
-                messages = self._build_review_fix_messages(system_message, user_prompt, review)
+                messages = self._build_review_fix_messages(system_message, user_prompt, review, last_code)
 
         logger.warning("Исчерпаны все %d попытки. Возвращаем последний вариант.", self._config.max_retries)
         return last_code
 
     # ── Построение сообщений ──────────────────────────────────────────────────
 
-    async def _build_initial_messages(self, user_prompt: str) -> list[dict]:
-        """Формирует начальный диалог: system (+ RAG chunks) + few-shot + задача."""
+    async def _build_initial_messages(
+        self,
+        user_prompt: str,
+        session_context: SessionContext | None = None,
+    ) -> list[dict]:
+        """Формирует начальный диалог: system (+ RAG chunks) + few-shot + задача.
+
+        Если передан session_context — инжектирует историю уточнений и фидбека
+        в user-сообщение (не добавляет новые роли, чтобы не менять sliding window).
+        """
         chunks = []
         if self._retriever is not None and self._normaliser is not None:
             try:
@@ -157,9 +183,12 @@ class AgentLoop:
 
         system_content = _build_system_prompt(self._config, chunks)
 
+        # Строим user-контент с учётом сессионного контекста
+        user_content = _build_user_content(user_prompt, session_context)
+
         messages = [
             {"role": "system", "content": system_content},
-            {"role": "user",   "content": user_prompt},
+            {"role": "user",   "content": user_content},
         ]
         _log_messages(logger, messages)
         return messages
@@ -191,10 +220,12 @@ class AgentLoop:
         system_message: dict,
         user_prompt: str,
         review: ReviewResult,
+        last_code: str = "",
     ) -> list[dict]:
         """Строит свежий диалог (sliding window) с комментариями ревьюера."""
         fix_context = self._config.review_fix_prompt_template.format(
             comments=review.comments,
+            code=last_code,
         )
         messages = [
             system_message,
@@ -275,6 +306,33 @@ def _log_messages(log: logging.Logger, messages: list[dict]) -> None:
         lines.append(f"[{msg['role'].upper()}]\n{msg['content']}")
     lines.append("=== END PROMPT ===")
     log.debug("\n".join(lines))
+
+
+def _build_user_content(user_prompt: str, session_context: "SessionContext | None") -> str:
+    """Собирает user-сообщение, опционально включая историю сессии.
+
+    Уточнения и фидбек инжектируются в одно user-сообщение, чтобы
+    не нарушать sliding-window паттерн в _build_fix_messages.
+    """
+    if session_context is None:
+        return user_prompt
+
+    parts = [user_prompt]
+
+    answered = [(q, a) for q, a in session_context.clarifications if a]
+    if answered:
+        qa_lines = "\n".join(f"Q: {q}\nA: {a}" for q, a in answered)
+        parts.append(f"Clarifications provided by user:\n{qa_lines}")
+
+    if session_context.feedback_history:
+        fb_lines = "\n".join(f"- {fb}" for fb in session_context.feedback_history)
+        parts.append(
+            f"This is iteration {session_context.iteration}. "
+            f"User feedback on previous attempt:\n{fb_lines}\n"
+            f"Address all feedback points in the new code."
+        )
+
+    return "\n\n".join(parts)
 
 
 def _format_chunks(chunks: list) -> str:

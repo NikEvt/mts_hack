@@ -13,6 +13,8 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
+import httpx
+
 if TYPE_CHECKING:
     from config import AgentConfig
     from llm_client import OllamaClient
@@ -100,7 +102,7 @@ class ReviewAgent:
 
         try:
             raw_response, _ = await self._llm.chat(messages, num_predict=self._config.review_num_predict)
-        except Exception as exc:
+        except (httpx.HTTPError, httpx.TimeoutException, OSError) as exc:
             logger.warning("ReviewAgent: ошибка при обращении к LLM (%s). Пропускаем ревью.", exc)
             return ReviewResult(is_approved=True)
 

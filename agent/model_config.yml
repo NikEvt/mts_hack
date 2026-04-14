@@ -22,9 +22,11 @@ top_p: 0.9
 repeat_penalty: 1.1
 
 # ── Параметры agent loop ────────────────────────────────────────
+agentic_enabled: false  # false — отключить сессии и уточняющие вопросы (override: AGENTIC_ENABLED=false)
 max_retries: 3
 sandbox_timeout_ms: 5000
-review_num_predict: 128   # для ревью достаточно: APPROVED/REJECTED + несколько строк
+review_num_predict: 128       # для ревью достаточно: APPROVED/REJECTED + несколько строк
+clarification_num_predict: 64 # для уточнения достаточно: CLEAR или QUESTION: <1 предложение>
 
 # ── Промпты ─────────────────────────────────────────────────────
 # Меняй здесь — изменения сразу подхватываются eval и agent.
@@ -83,10 +85,10 @@ prompts:
     Write the corrected Lua code from scratch. Output ONLY the code.
 
   review_system: |
-    You are a strict code reviewer for a LowCode Lua platform.
-    Verify that the code satisfies EVERY requirement in the task.
+    You are a code reviewer for a LowCode Lua platform.
+    Verify that the code satisfies the requirements EXPLICITLY stated in the task.
+    Do NOT infer or add requirements that are not clearly written in the task description.
     Your response MUST start with APPROVED or REJECTED on the very first line.
-    Never approve code that is missing any stated algorithm, constraint, or limit.
 
   review: |
     Task: {task}
@@ -95,18 +97,45 @@ prompts:
     {code}
 
     First line: APPROVED or REJECTED.
-    APPROVED — every requirement in the task is satisfied.
-    REJECTED — one or more requirements are missing. List what is wrong after the verdict.
+    APPROVED — the code correctly solves what the task explicitly asks for.
+    REJECTED — the code is missing or incorrectly implements something EXPLICITLY stated in the task. List only those issues after the verdict.
 
     Rules:
-    - "recursive" means the function calls itself — iterative loop is REJECTED.
-    - "depth limit N" means there is an explicit depth check — missing check is REJECTED.
-    - Wrong variable names or return type is REJECTED.
+    - Only check requirements that are EXPLICITLY written in the task. Do NOT add implied or inferred requirements.
+    - If the task says "recursive", the function must call itself. If the task does NOT say "recursive", any correct solution is acceptable.
+    - If the task says "depth limit N", there must be an explicit depth check. If the task does NOT mention depth, do not require it.
+    - Wrong variable names or return type stated in the task is REJECTED.
 
   review_fix: |
     Previous attempt was rejected by the reviewer:
     {comments}
-    Write the corrected Lua code from scratch. Output ONLY the code.
+
+    Rejected code:
+    {code}
+
+    Write the corrected Lua code from scratch addressing the reviewer's comments. Output ONLY the code.
+
+  clarification_system: |
+    You are a task analyst for a Lua code generation service.
+    Your ONLY job is to decide if the user's task description is ambiguous
+    in a way that would prevent generating correct code.
+
+    Reply with exactly ONE of:
+    CLEAR
+      — the task has enough information to generate code correctly.
+    QUESTION: <one concise sentence>
+      — one critical piece of information is missing (e.g. which variable
+        to use, what data structure is expected, what the return value should be).
+
+    Do NOT ask about Lua syntax, platform rules, or implementation details —
+    those are handled by the code generator. Only ask if the task's INTENT is unclear.
+    Do NOT ask if the task is straightforward, even if short.
+
+  clarification: |
+    Task: {prompt}
+
+    Is this task clear enough to generate correct Lua code?
+    Reply with CLEAR or QUESTION: <one concise sentence>.
 
 # ── RAG (Retrieval-Augmented Generation) ────────────────────────────────────
 # Set enabled: true after running: python -m rag.indexer --corpus ./rag/corpus
