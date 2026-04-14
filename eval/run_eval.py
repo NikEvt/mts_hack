@@ -2,12 +2,23 @@
 """
 Оценка качества модели на публичной выборке LocalScript.
 
-Запуск:
+Запуск (одна модель):
     python eval/run_eval.py
     python eval/run_eval.py --model qwen2.5-coder:3b-instruct-q8_0
     python eval/run_eval.py --from 3            # начать с задачи 3
     python eval/run_eval.py --only 1 2 6        # запустить только задачи 1, 2, 6
     python eval/run_eval.py --output results.json
+
+Запуск по всем моделям из models_bench.yml:
+    python eval/run_eval.py --bench
+    python eval/run_eval.py --bench --bench-models eval/models_bench.yml
+    python eval/run_eval.py --bench --bench-log eval/bench_results.jsonl
+
+При --bench каждая модель:
+  1. скачивается через Ollama API  (POST /api/pull)
+  2. прогоняется на всей публичной выборке
+  3. удаляется через Ollama API    (DELETE /api/delete)
+  Результаты построчно дописываются в JSONL-лог.
 
 Ctrl+C — прерывает цикл, выводит итоговую таблицу по уже обработанным задачам.
 """
@@ -23,7 +34,8 @@ from pathlib import Path
 import requests
 import yaml
 
-BASE_DIR = Path(__file__).parent.parent
+BASE_DIR    = Path(__file__).parent.parent
+EVAL_DIR    = Path(__file__).parent
 
 # ── ANSI colours ────────────────────────────────────────────────────────────
 GREEN  = "\033[92m"
@@ -399,6 +411,198 @@ def run_eval(args, config: dict, samples: list):
         print(f"\nРезультаты сохранены: {out_path}")
 
     return results
+
+
+# ── Bench helpers (pull / delete via Ollama API) ─────────────────────────────
+
+def pull_model(ollama_host: str, model: str) -> bool:
+    """Скачивает модель через Ollama API. Возвращает True при успехе."""
+    print(f"\n{CYAN}[bench] Скачиваю {model} ...{RESET}", flush=True)
+    try:
+        resp = requests.post(
+            f"{ollama_host}/api/pull",
+            json={"name": model, "stream": False},
+            timeout=1800,   # 30 мин — большие модели долго грузятся
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        status = data.get("status", "")
+        print(f"  {GREEN}pull OK:{RESET} {status}")
+        return True
+    except Exception as exc:
+        print(f"  {RED}[ERROR] pull failed: {exc}{RESET}")
+        return False
+
+
+def delete_model(ollama_host: str, model: str) -> None:
+    """Удаляет модель через Ollama API для освобождения места на диске."""
+    print(f"{CYAN}[bench] Удаляю {model} ...{RESET}", flush=True)
+    try:
+        resp = requests.delete(
+            f"{ollama_host}/api/delete",
+            json={"name": model},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        print(f"  {GREEN}delete OK{RESET}")
+    except Exception as exc:
+        print(f"  {YELLOW}[WARN] delete failed: {exc}{RESET}")
+
+
+def load_bench_models(path: Path) -> list[dict]:
+    """Читает список моделей из YAML-файла models_bench.yml."""
+    with open(path) as f:
+        data = yaml.safe_load(f)
+    return data.get("models", [])
+
+
+def append_bench_log(log_path: Path, entry: dict) -> None:
+    """Дописывает одну запись (одна модель) в JSONL-файл лога."""
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    print(f"  {CYAN}Лог обновлён:{RESET} {log_path}")
+
+
+def print_bench_summary(bench_results: list) -> None:
+    """Итоговая таблица сравнения моделей после bench-прогона."""
+    if not bench_results:
+        return
+    print(f"\n{BOLD}{'═' * 80}{RESET}")
+    print(f"{BOLD}BENCH ИТОГ — сравнение моделей{RESET}")
+    print(f"{'═' * 80}")
+    hdr = f"{'Модель':<45}  {'Pass':>4}  {'Avg tok/s':>9}  {'Avg time':>8}  {'VRAM':>10}"
+    print(hdr)
+    print("─" * 80)
+    for b in sorted(bench_results, key=lambda x: -x["pass_count"]):
+        name     = b["model"][:44]
+        passed   = b["pass_count"]
+        total    = b["total_count"]
+        tps      = b["avg_tokens_per_sec"]
+        avg_t    = b["avg_elapsed_s"]
+        vram     = b["vram_label"]
+        color    = GREEN if passed == total else (YELLOW if passed > 0 else RED)
+        print(f"{name:<45}  {color}{passed:>2}/{total:<2}{RESET}  "
+              f"{tps:>8.1f}  {avg_t:>7.2f}s  {vram:>10}")
+    print("═" * 80)
+
+
+def run_bench(args, config: dict, samples: list) -> None:
+    """Прогоняет все модели из models_bench.yml последовательно."""
+    bench_models_path = Path(args.bench_models)
+    if not bench_models_path.exists():
+        print(f"{RED}[!] Файл моделей не найден: {bench_models_path}{RESET}")
+        sys.exit(1)
+
+    bench_model_list = load_bench_models(bench_models_path)
+    if not bench_model_list:
+        print(f"{RED}[!] Список моделей пуст в {bench_models_path}{RESET}")
+        sys.exit(1)
+
+    log_path = Path(args.bench_log)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    print(f"\n{BOLD}LocalScript — bench по {len(bench_model_list)} моделям{RESET}")
+    print(f"  Лог      : {log_path}")
+    print(f"  Выборка  : {len(samples)} задач")
+    print(SEP)
+
+    bench_results = []
+
+    for model_info in bench_model_list:
+        if _interrupted:
+            break
+
+        model_name = model_info["name"]
+        print(f"\n{BOLD}{'─' * 64}{RESET}")
+        print(f"{BOLD}[bench] Модель: {CYAN}{model_name}{RESET}")
+        print(f"  VRAM est : {model_info.get('vram_estimate_gb', '?')} GB")
+        print(f"  Note     : {model_info.get('note', '')}")
+
+        # 1. Скачать модель
+        ok = pull_model(config["ollama_host"], model_name)
+        if not ok:
+            entry = {
+                "model":              model_name,
+                "status":             "pull_failed",
+                "timestamp":          time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "vram_estimate_gb":   model_info.get("vram_estimate_gb"),
+                "note":               model_info.get("note", ""),
+            }
+            append_bench_log(log_path, entry)
+            continue
+
+        # 2. Прогнать eval
+        bench_config        = dict(config)
+        bench_config["model"] = model_name
+
+        # Подготовим args-like объект для run_eval
+        class _BenchArgs:
+            start_from = 1
+            only       = None
+            output     = None  # не сохраняем отдельные JSON для каждой модели
+
+        results = run_eval(_BenchArgs(), bench_config, samples)
+
+        # 3. Удалить модель
+        delete_model(config["ollama_host"], model_name)
+
+        if not results:
+            entry = {
+                "model":            model_name,
+                "status":           "eval_failed",
+                "timestamp":        time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "vram_estimate_gb": model_info.get("vram_estimate_gb"),
+                "note":             model_info.get("note", ""),
+            }
+            append_bench_log(log_path, entry)
+            continue
+
+        passed      = sum(r["passed"] for r in results)
+        total       = len(results)
+        avg_tps     = sum(r.get("tokens_per_sec", 0) for r in results) / total
+        avg_elapsed = sum(r["elapsed"] for r in results) / total
+        vram_info   = results[-1].get("vram_label", "н/д") if results else "н/д"
+
+        # Получаем свежие данные VRAM из последнего get_vram (они не в results)
+        # Поэтому дёрнем ещё раз — модель уже удалена, но в логе будет метка
+        vram_now    = get_vram(config["ollama_host"])
+
+        entry = {
+            "model":              model_name,
+            "status":             "ok",
+            "timestamp":          time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "vram_estimate_gb":   model_info.get("vram_estimate_gb"),
+            "vram_peak_mb":       vram_now.get("vram_mb", 0),
+            "vram_label":         vram_now.get("label", "н/д"),
+            "note":               model_info.get("note", ""),
+            "pass_count":         passed,
+            "total_count":        total,
+            "pass_rate":          round(passed / total, 3) if total else 0,
+            "avg_tokens_per_sec": round(avg_tps, 1),
+            "avg_elapsed_s":      round(avg_elapsed, 3),
+            "config": {
+                "num_ctx":     bench_config.get("num_ctx"),
+                "num_predict": bench_config.get("num_predict"),
+                "temperature": bench_config.get("temperature"),
+            },
+            "results": results,
+        }
+        append_bench_log(log_path, entry)
+
+        bench_results.append({
+            "model":              model_name,
+            "pass_count":         passed,
+            "total_count":        total,
+            "avg_tokens_per_sec": round(avg_tps, 1),
+            "avg_elapsed_s":      round(avg_elapsed, 3),
+            "vram_label":         vram_now.get("label", "н/д"),
+        })
+
+        if _interrupted:
+            break
+
+    print_bench_summary(bench_results)
+    print(f"\n{GREEN}Лог сохранён:{RESET} {log_path}\n")
 
 
 # ── Entry point ──────────────────────────────────────────────────────────────

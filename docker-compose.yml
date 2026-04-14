@@ -10,19 +10,58 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [ gpu ]
 
+
+  # Скачивает модель один раз при первом запуске.
+  # stream:false — Ollama возвращает один JSON после завершения загрузки,
+  #               а не поток NDJSON-строк. Таймаут 1800 с (30 мин) для GGUF.
+  # List-формат entrypoint: sh и -c — отдельные аргументы; так кавычки
+  # не ломаются при YAML-обработке многострочных scalar'ов.
   model-init:
     image: curlimages/curl:latest
     depends_on:
       ollama:
         condition: service_healthy
-    entrypoint: >
-      sh -c "echo 'Pulling model ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}...' &&
-      curl -s -X POST http://ollama:11434/api/pull
-      -d '{\"name\":\"${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}\"}' &&
-      echo 'Model ready.'"
+    entrypoint:
+      - sh
+      - -c
+      - "curl -sf --max-time 1800 -X POST http://ollama:11434/api/pull -H 'Content-Type: application/json' -d '{\"name\":\"${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}\",\"stream\":false}'"
     restart: "no"
 
+  agent:
+    build: ./agent
+    ports:
+      - "8080:8080"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      SANDBOX_HOST: http://lua-sandbox:8081
+      MODEL_NAME: ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}
+      QDRANT_URL: http://qdrant:6333
+      RAG_ENABLED: ${RAG_ENABLED:-true}
+    depends_on:
+      ollama:
+        condition: service_healthy
+      model-init:
+        condition: service_completed_successfully
+      qdrant:
+        condition: service_healthy
+        required: false  # RAG graceful degradation — агент работает без Qdrant
+      corpus-init:
+        condition: service_completed_successfully
+        required: false  # провал индексации не блокирует агент
+      lua-sandbox:
+        condition: service_healthy
+        required: false  # без --profile full зависимость игнорируется
+
+  # Без --profile full: агент стартует без sandbox (graceful degradation).
+  # С --profile full: агент ждёт sandbox healthcheck перед стартом.
   lua-sandbox:
     build: ./luasandbox
     ports:
@@ -35,21 +74,32 @@ services:
     profiles:
       - full
 
-  agent:
+  # Индексирует corpus один раз после старта Qdrant.
+  # Идемпотентен — повторный запуск безопасен (UUID-based upsert).
+  corpus-init:
     build: ./agent
-    ports:
-      - "8080:8080"
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-      SANDBOX_HOST: http://lua-sandbox:8081
-      MODEL_NAME: ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}
+    command: python -m rag.indexer --corpus ./rag/corpus --qdrant-url http://qdrant:6333
     depends_on:
-      ollama:
+      qdrant:
         condition: service_healthy
-      model-init:
-        condition: service_completed_successfully
+    restart: "no"
     profiles:
       - full
 
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      # bash TCP-check: не требует curl/wget — работает в любом debian-образе
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/localhost/6333'"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+
 volumes:
   ollama_data:
+  qdrant_data:
