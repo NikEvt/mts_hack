@@ -121,6 +121,7 @@ def get_service_states(compose_args: list[str]) -> dict[str, str]:
         out = subprocess.check_output(
             ["docker", "compose"] + compose_args + ["ps", "--format", "json"],
             stderr=subprocess.DEVNULL, text=True,
+            encoding="utf-8",
         )
         result: dict[str, str] = {}
         for line in out.strip().splitlines():
@@ -166,6 +167,7 @@ def stream_logs(compose_args: list[str]) -> None:
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, bufsize=1,
+        encoding="utf-8",
     )
     try:
         for raw in proc.stdout:  # type: ignore[union-attr]
