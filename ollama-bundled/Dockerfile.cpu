@@ -1,0 +1,9 @@
+FROM ollama/ollama:latest
+
+# CPU-вариант: по умолчанию 3b-модель (умещается в ОЗУ без GPU).
+# Переопределить при сборке: --build-arg MODEL=qwen2.5-coder:7b-instruct-q4_K_M
+ARG MODEL=qwen2.5-coder:3b-instruct-q4_K_M
+
+RUN ollama serve & \
+    until ollama list >/dev/null 2>&1; do sleep 1; done && \
+    ollama pull ${MODEL}

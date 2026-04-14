@@ -42,7 +42,7 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       SANDBOX_HOST: http://lua-sandbox:8081
-      MODEL_NAME: ${MODEL_NAME:-qwen2.5-coder:7b-instruct-q4_K_M}
+      MODEL_NAME: ${MODEL_NAME:-hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L}
       QDRANT_URL: http://qdrant:6333
       RAG_ENABLED: ${RAG_ENABLED:-true}
     depends_on:
@@ -71,8 +71,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 3
-    profiles:
-      - full
 
   # Индексирует corpus один раз после старта Qdrant.
   # Идемпотентен — повторный запуск безопасен (UUID-based upsert).
@@ -83,8 +81,6 @@ services:
       qdrant:
         condition: service_healthy
     restart: "no"
-    profiles:
-      - full
 
   qdrant:
     image: qdrant/qdrant:v1.13.6
