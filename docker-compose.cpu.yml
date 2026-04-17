@@ -1,9 +1,3 @@
-# CPU-only вариант для локального тестирования на Mac.
-# Модель берётся из model_config.yml агента (через MODEL_NAME env).
-# Переопределить: MODEL_NAME=qwen2.5-coder:3b-instruct-q4_K_M docker-compose -f docker-compose.cpu.yml up --build
-#
-# Запуск:
-#   docker-compose -f docker-compose.cpu.yml up --build
 
 services:
   ollama:
@@ -17,9 +11,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    # deploy.resources отсутствует — ollama работает на CPU
 
-  # Скачивает модель, указанную в model_config.yml, в Ollama.
+
   model-init:
     build: ./agent
     command: python pull_model.py

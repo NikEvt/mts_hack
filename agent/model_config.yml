@@ -1,21 +1,13 @@
-# ═══════════════════════════════════════════════════════════════
-#  LocalScript — единый конфиг агента
-#  Все параметры, перечисленные ниже, можно переопределить env-переменными.
-#  Именно здесь меняй model, log_level, agentic_enabled и прочие настройки.
-#  Запуск: make up | make eval
-# ═══════════════════════════════════════════════════════════════
 
-# ── Модель ──────────────────────────────────────────────────────
-# Основная (~4.5 GB VRAM, с num_ctx=4096 → ~6-7 GB)
+
+
 model: hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L
-# Запасная (если 7B не влезет в 8 GB VRAM)
-# model: qwen2.5-coder:3b-instruct-q8_0
+
 
 ollama_host: http://localhost:11434
 
 # ── Параметры генерации ─────────────────────────────────────────
-num_ctx: 4096       # размер контекста (токены)
-num_predict: 256    # жёсткий потолок токенов в ответе
+num_ctx: 4096      
 temperature: 0.1
 top_p: 0.9
 repeat_penalty: 1.1
@@ -28,8 +20,6 @@ sandbox_host: http://localhost:8081
 sandbox_timeout_ms: 5000
 
 # ── Agent loop ──────────────────────────────────────────────────
-# Агентный режим (сессии, уточнения). Переопределяется: AGENTIC_ENABLED=true
-agentic_enabled: true
 session_ttl_seconds: 900
 max_retries: 3
 # Сколько раз догенерировать если done_reason=length

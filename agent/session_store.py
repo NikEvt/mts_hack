@@ -28,8 +28,8 @@ class SessionData:
     original_prompt: str
     clarifications: list[tuple[str, str]]  # [(question, answer), ...]
     feedback_history: list[str]
-    last_code: str        # "" = код ещё не генерировался
-    iteration: int        # номер последней завершённой итерации генерации
+    last_code: str      
+    iteration: int       
     created_at: float
     last_accessed: float
 

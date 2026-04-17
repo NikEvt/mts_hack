@@ -3,7 +3,7 @@
 
 Единая точка настройки — model_config.yml. Все параметры ниже читаются
 из этого файла; env-переменные переопределяют только ключевые значения
-(MODEL_NAME, OLLAMA_HOST, SANDBOX_HOST, LOG_LEVEL, RAG_ENABLED, QDRANT_URL, AGENTIC_ENABLED).
+(MODEL_NAME, OLLAMA_HOST, SANDBOX_HOST, LOG_LEVEL, RAG_ENABLED, QDRANT_URL).
 """
 
 import os
@@ -36,7 +36,6 @@ class AgentConfig:
     sandbox_timeout_ms: int
 
     # Agent loop
-    agentic_enabled: bool
     session_ttl_seconds: int
     max_retries: int
     max_continuations: int
@@ -84,7 +83,6 @@ def load_config() -> AgentConfig:
         log_level=os.getenv("LOG_LEVEL", raw.get("log_level", "INFO")),
         sandbox_host=os.getenv("SANDBOX_HOST", raw.get("sandbox_host", "http://localhost:8081")),
         sandbox_timeout_ms=int(raw.get("sandbox_timeout_ms", 5000)),
-        agentic_enabled=_parse_bool(os.getenv("AGENTIC_ENABLED", str(raw.get("agentic_enabled", False)))),
         session_ttl_seconds=int(raw.get("session_ttl_seconds", 900)),
         max_retries=int(raw.get("max_retries", 3)),
         max_continuations=int(raw.get("max_continuations", 2)),

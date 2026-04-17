@@ -2,9 +2,9 @@
 FastAPI-приложение LocalScript Agent.
 
 Эндпоинты:
-  POST /generate — генерация Lua-кода; поддерживает сессионный диалог
-                   (session_id + feedback) и stateless-режим.
-  GET  /health   — healthcheck для docker-compose.
+  POST /generate       — stateless генерация Lua-кода (без clarification).
+  POST /agent_generate — агентный режим: clarification + сессионный диалог.
+  GET  /health         — healthcheck для docker-compose.
 """
 
 import asyncio
@@ -24,12 +24,20 @@ from session_store import SessionData, SessionStore
 
 
 class GenerateRequest(BaseModel):
+    prompt: str = Field(..., description="Текст задачи на естественном языке")
+
+
+class GenerateResponse(BaseModel):
+    code: str = Field(..., description="Сгенерированный Lua-код")
+
+
+class AgentRequest(BaseModel):
     prompt: str = Field(..., description="Задача на естественном языке (ru/en)")
     session_id: str | None = Field(None, description="ID сессии для продолжения диалога")
     feedback: str | None = Field(None, description="Отзыв пользователя на предыдущий результат")
 
 
-class GenerateResponse(BaseModel):
+class AgentResponse(BaseModel):
     code: str = Field(..., description="Сгенерированный Lua-код")
     session_id: str | None = Field(None, description="ID сессии для продолжения")
     clarification: str | None = Field(None, description="Уточняющий вопрос к пользователю")
@@ -72,19 +80,13 @@ async def lifespan(app: FastAPI):
     reviewer = ReviewAgent(llm=llm, config=config)
     agent = AgentLoop(llm=llm, config=config, http=sandbox_http, retriever=retriever, reviewer=reviewer)
 
-    eviction_task = None
-    if config.agentic_enabled:
-        session_store = SessionStore(ttl_seconds=config.session_ttl_seconds)
-        clarification_agent = ClarificationAgent(llm=llm, config=config)
-        eviction_task = asyncio.create_task(
-            _run_eviction_loop(session_store),
-            name="session-eviction",
-        )
-        logger.info("Агентность включена.")
-    else:
-        session_store = None
-        clarification_agent = None
-        logger.info("Агентность отключена (stateless-режим).")
+    session_store = SessionStore(ttl_seconds=config.session_ttl_seconds)
+    clarification_agent = ClarificationAgent(llm=llm, config=config)
+    eviction_task = asyncio.create_task(
+        _run_eviction_loop(session_store),
+        name="session-eviction",
+    )
+    logger.info("Агентный режим активен. Stateless /generate и агентный /agent_generate готовы.")
 
     try:
         await llm.ensure_model_ready()
@@ -102,8 +104,7 @@ async def lifespan(app: FastAPI):
     yield
 
     logger.info("Завершение работы.")
-    if eviction_task is not None:
-        eviction_task.cancel()
+    eviction_task.cancel()
     await llm.close()
     await sandbox_http.aclose()
     if retriever is not None:
@@ -122,26 +123,33 @@ logger = logging.getLogger(__name__)
 
 @app.post("/generate", response_model=GenerateResponse)
 async def generate(request: GenerateRequest) -> GenerateResponse:
+    """Stateless генерация: clarification не запускается, сессии не используются."""
+    logger.info("POST /generate | prompt: %.80s…", request.prompt or "(no prompt)")
+
+    agent: AgentLoop = app.state.agent
+    try:
+        code = await agent.generate(request.prompt)
+    except ModelNotReadyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Необработанная ошибка при генерации кода")
+        raise HTTPException(status_code=500, detail="Внутренняя ошибка агента") from exc
+
+    logger.info("Генерация завершена (stateless). Размер кода: %d символов.", len(code))
+    return GenerateResponse(code=code)
+
+
+@app.post("/agent_generate", response_model=AgentResponse)
+async def agent_generate(request: AgentRequest) -> AgentResponse:
+    """Агентный режим: clarification + сессионный диалог с feedback."""
     logger.info(
-        "POST /generate | session=%s | feedback=%s | prompt: %.80s…",
+        "POST /agent_generate | session=%s | feedback=%s | prompt: %.80s…",
         request.session_id,
         bool(request.feedback),
         request.prompt or "(no prompt)",
     )
 
     agent: AgentLoop = app.state.agent
-
-    if app.state.session_store is None:
-        try:
-            code = await agent.generate(request.prompt)
-        except ModelNotReadyError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        except Exception as exc:
-            logger.exception("Необработанная ошибка при генерации кода")
-            raise HTTPException(status_code=500, detail="Внутренняя ошибка агента") from exc
-        logger.info("Генерация завершена (stateless). Размер кода: %d символов.", len(code))
-        return GenerateResponse(code=code)
-
     store: SessionStore = app.state.session_store
     clarification_agent: ClarificationAgent = app.state.clarification_agent
 
@@ -174,7 +182,7 @@ async def generate(request: GenerateRequest) -> GenerateResponse:
             return await _handle_generate(session, store, agent)
 
         logger.info("Session %s: returning cached result.", request.session_id)
-        return GenerateResponse(
+        return AgentResponse(
             code=session.last_code,
             session_id=session.session_id,
             iteration=session.iteration,
@@ -189,11 +197,11 @@ async def health() -> dict:
 
 
 async def _handle_first_call(
-    request: GenerateRequest,
+    request: AgentRequest,
     store: SessionStore,
     clarification_agent: ClarificationAgent,
     agent: AgentLoop,
-) -> GenerateResponse:
+) -> AgentResponse:
     session = await store.create(original_prompt=request.prompt)
     clarification_result = await clarification_agent.check(request.prompt)
 
@@ -204,7 +212,7 @@ async def _handle_first_call(
             answer="",
         )
         logger.info("Session %s: clarification requested — %s", session.session_id, clarification_result.question)
-        return GenerateResponse(
+        return AgentResponse(
             code="",
             session_id=session.session_id,
             clarification=clarification_result.question,
@@ -218,7 +226,7 @@ async def _handle_generate(
     session: SessionData,
     store: SessionStore,
     agent: AgentLoop,
-) -> GenerateResponse:
+) -> AgentResponse:
     ctx = SessionContext(
         original_prompt=session.original_prompt,
         clarifications=[(q, a) for q, a in session.clarifications if a],
@@ -238,7 +246,7 @@ async def _handle_generate(
     current_iteration = session.iteration
     await store.update(session.session_id, last_code=code, iteration=current_iteration + 1)
     logger.info("Session %s: code generated (iteration %d, %d chars).", session.session_id, current_iteration, len(code))
-    return GenerateResponse(code=code, session_id=session.session_id, iteration=current_iteration)
+    return AgentResponse(code=code, session_id=session.session_id, iteration=current_iteration)
 
 
 async def _run_eviction_loop(store: SessionStore, interval: int = 60) -> None:

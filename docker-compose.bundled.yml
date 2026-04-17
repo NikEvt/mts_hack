@@ -1,11 +1,3 @@
-# Вариант 2 (GPU): модель запечена в образ — model-init не нужен, старт мгновенный.
-#
-# Сборка и пуш (один раз, на стороне разработчика):
-#   REGISTRY=ghcr.io/you make release            # или docker hub: REGISTRY=you make release
-#
-# Запуск у пользователя (только compose-файл, без исходников):
-#   REGISTRY=ghcr.io/you docker compose -f docker-compose.bundled.yml up -d
-
 services:
   ollama:
     build:

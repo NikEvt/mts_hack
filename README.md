@@ -1,233 +1,242 @@
-# LocalScript — LLM-агент генерации Lua-кода
+# LocalScript
 
-LowCode-платформа MTS. Агент принимает задачу на естественном языке и возвращает готовый Lua-код.
+Локальная агентная система для генерации Lua-кода на LowCode-платформе МТС.
+
+Принимает задачу на естественном языке (RU/EN), итеративно генерирует и валидирует Lua-код — полностью локально, без интернета, на GPU с 8 GB VRAM.
+
+---
 
 ## Быстрый старт
 
-```bash
-# GPU (Nvidia)
-make up-gpu
-
-# CPU / Mac
-make up
-```
-
-Сервис поднимается по адресу `http://localhost:8080`.
+### GPU (рекомендуется)
 
 ```bash
-curl -X POST http://localhost:8080/generate \
-  -H "Content-Type: application/json" \
-  -d '{"prompt": "Из полученного списка email получи последний."}'
-# {"code":"return wf.vars.emails[#wf.vars.emails]"}
+docker-compose up
 ```
 
-Полный стек с Lua-sandbox:
+### CPU (медленнее, ~3–5 мин на генерацию)
 
 ```bash
-make up-full        # CPU
-make up-full-gpu    # GPU
+docker-compose -f docker-compose.cpu.yml up
 ```
+
+После запуска агент доступен на `http://localhost:8080`.
+
+---
+
+## Требования
+
+| Компонент | Минимум |
+|-----------|---------|
+| Docker + Docker Compose v2 | обязательно |
+| NVIDIA GPU | 8 GB VRAM (для GPU-режима) |
+| NVIDIA Container Toolkit | для GPU-режима |
+| RAM | 16 GB |
+| Диск | ~10 GB (модель + образы) |
+| ОС | Linux / macOS (CPU), Linux (GPU) |
+
+---
+
+## Модель
+
+```bash
+ollama pull hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L
+```
+
+**Параметры инференса** (заданы в `agent/model_config.yml`):
+
+```
+num_ctx     = 4096
+num_predict = 256
+batch       = 1
+parallel    = 1
+temperature = 0.1
+top_p       = 0.9
+```
+
+> `model-init` контейнер выполняет `ollama pull` автоматически при первом `docker-compose up`.  
+> Повторный запуск безопасен — Ollama пропускает скачивание, если модель уже есть.
+
+---
+
+## Архитектура сервисов
+
+```
+docker-compose up
+      │
+      ├── ollama          :11434   LLM inference (Qwen2.5-Coder-7B-Instruct)
+      ├── model-init               one-shot: ollama pull модели
+      ├── agent           :8080    FastAPI — оркестратор цикла генерации
+      ├── lua-sandbox     :8081    Java 21 + LuaJ — валидация и исполнение кода
+      ├── qdrant          :6333    векторная БД для RAG
+      └── corpus-init              one-shot: индексация RAG-корпуса в Qdrant
+```
+
+**Все сервисы работают внутри docker bridge-сети. Данные не покидают контур.**
+
+---
+
+## Варианты запуска
+
+### Если локальная Ollama запущена — остановить перед запуском, чтобы избежать конфликта портов.
+ollama stop  # или: sudo systemctl stop ollama (Linux)
+
+docker-compose -f docker-compose.bundled.cpu.yml up --build
+
+| Файл | Режим | Когда использовать |
+|------|-------|--------------------|
+| `docker-compose.yml` | GPU, модель качается при старте | основной сценарий |
+| `docker-compose.cpu.yml` | CPU, модель качается при старте | нет NVIDIA GPU |
 
 ---
 
 ## API
 
-### `POST /generate`
+### `POST /generate` — stateless генерация
+
+```bash
+curl -X POST http://localhost:8080/generate \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Из списка email получи последний элемент"}'
+```
 
 ```json
-// Request
-{ "prompt": "Задача на русском или английском" }
+{"code": "local emails = wf.vars.emails\nif emails == nil or #emails == 0 then return nil end\nreturn emails[#emails]"}
+```
 
-// Response
-{ "code": "return wf.vars.x + 1" }
+### `POST /agent_generate` — агентный режим с диалогом
+
+**Первый запрос:**
+```bash
+curl -X POST http://localhost:8080/agent_generate \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "отфильтруй массив"}'
+```
+
+```json
+{
+  "code": "",
+  "session_id": "a1b2c3d4-...",
+  "clarification": "Какое поле и условие использовать для фильтрации?",
+  "iteration": 1
+}
+```
+
+**Ответ на уточняющий вопрос:**
+```bash
+curl -X POST http://localhost:8080/agent_generate \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "отфильтруй массив", "session_id": "a1b2c3d4-...", "feedback": "оставь только элементы где поле active == true"}'
+```
+
+**Обратная связь на сгенерированный код:**
+```bash
+curl -X POST http://localhost:8080/agent_generate \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "...", "session_id": "a1b2c3d4-...", "feedback": "не хватает проверки на nil"}'
 ```
 
 ### `GET /health`
 
-```json
-{ "status": "ok" }
+```bash
+curl http://localhost:8080/health
+# {"status": "ok"}
 ```
 
 ---
 
-## Архитектура
+## RAG-корпус
+
+База знаний хранится локально и включена в поставку:
 
 ```
-User / LowCode Platform
-        │  POST /generate {prompt}
-        ▼
-┌────────────────────────────────────────────────┐
-│            Agent  (FastAPI :8080)              │
-│                                                │
-│  AgentLoop                                     │
-│    1. QueryNormaliser  → NormalisedQuery       │
-│    2. HybridRetriever  ──────────────────────► Qdrant :6333
-│    3. Build prompt (system + RAG + few-shot)   │
-│    4. OllamaClient.chat() ──────────────────► Ollama :11434
-│    5. extract_lua_code()                       │
-│    6. Sandbox /validate ────────────────────► LuaSandbox :8081
-│    7. ReviewAgent.review() ─────────────────► Ollama :11434
-│    8. retry loop (до 3 попыток)               │
-│                                                │
-│  → return { "code": "..." }                    │
-└────────────────────────────────────────────────┘
+agent/rag/corpus/
+├── examples/    # примеры решения типовых задач
+├── patterns/    # паттерны работы с массивами, строками, типами
+├── platform/    # специфика LowCode Runtime: wf.vars, wf.initVariables, _utils
+└── stdlib/      # разрешённые функции Lua 5.2
 ```
 
-### Компоненты
-
-#### Agent (Python / FastAPI)
-
-Точка входа. Инициализирует все зависимости при старте — все они опциональны (graceful degradation).
-
-#### AgentLoop
-
-Итерационный цикл генерации:
-
-| Шаг | Действие |
-|-----|----------|
-| 1 | Нормализовать запрос (`QueryNormaliser`) |
-| 2 | Получить релевантные сниппеты из RAG |
-| 3 | Собрать `system prompt` + few-shot + задача |
-| 4 | Вызов LLM → сырой текст |
-| 5 | `extract_lua_code()` — вырезать код из ответа |
-| 6 | Lua-sandbox: синтаксическая валидация |
-| 7 | ReviewAgent: семантическая проверка (решает ли код задачу?) |
-| 8 | При ошибке — добавить фидбек в prompt и повторить |
-
-Максимум 3 попытки. Всегда возвращает код — в худшем случае последний сгенерированный вариант.
-
-#### RAG (Retrieval-Augmented Generation)
-
-- **Embedder**: `BAAI/bge-small-en-v1.5` (CPU, чтобы GPU оставался под Ollama)
-- **HybridRetriever**: dense (семантический) + sparse (BM25), слияние через Reciprocal Rank Fusion
-- **Qdrant**: векторная БД, коллекция `lua_rag`
-- **Corpus**: Lua-сниппеты по четырём категориям:
-  - `rag/corpus/platform/` — `wf.vars`, `_utils`, API платформы
-  - `rag/corpus/patterns/` — datetime, array ops, error handling, алгоритмы
-  - `rag/corpus/stdlib/` — math, string, table, type conversion
-  - `rag/corpus/examples/` — примеры из публичной выборки, edge cases
-
-#### ReviewAgent
-
-Отдельный LLM-вызов с ролью ревьюера. Проверяет, что сгенерированный код решает именно то, что написано в задаче. Отвечает `APPROVED` или `REJECTED + комментарии`. При ошибке связи — возвращает APPROVED, не блокирует пайплайн.
-
-#### Lua Sandbox (Java / LuaJ)
-
-Синтаксическая валидация кода через `POST /validate`. Эмулирует LowCode-окружение (`wf.vars`, `_utils.array`). Если недоступен — код считается валидным.
-
-#### Ollama + модель
-
-- **Основная**: `hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L` (~4.5 GB VRAM)
-- **Запасная**: `qwen2.5-coder:3b-instruct-q8_0` (если 7B не влезает в VRAM)
-- `temperature: 0.1` — детерминированный вывод
-- `num_predict: 256` для генерации, `128` для ревью
-
-#### CLI (Java)
-
-`LuaCLI` — консольный клиент для локального вызова агента. `HttpCodeGenerator` отправляет запрос на сервис, `MockCodeGenerator` — заглушка для разработки.
+При старте `corpus-init` автоматически индексирует корпус в Qdrant (embedding-модель `BAAI/bge-small-en-v1.5`, hybrid retrieval).  
+Повторный запуск идемпотентен — используется UUID-based upsert.
 
 ---
 
-## Инфраструктура
+## Demo CLI
 
-```
-ollama       GPU/CPU, хранит модели в volume
-model-init   one-shot: скачивает модель из model_config.yml
-corpus-init  one-shot: индексирует RAG corpus в Qdrant
-qdrant       векторная БД, persistent volume
-lua-sandbox  опционально (--profile full)
-agent        стартует последним, зависит от всех
-```
-
-Все зависимости опциональны: агент деградирует до режима без RAG, без sandbox, без ревью.
-
----
-
-## Конфигурация
-
-Все параметры — модель, промпты, RAG — в одном файле [`agent/model_config.yml`](agent/model_config.yml).
-
-Изменения сразу подхватываются агентом и eval-скриптом.
-
-Ключевые параметры:
-
-```yaml
-model: hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF:Q6_K_L
-num_ctx: 4096
-temperature: 0.1
-max_retries: 3
-
-rag:
-  enabled: true
-  top_k: 5
-  score_threshold: 0.45
-```
-
-Переменные окружения для docker-compose:
-
-| Переменная | По умолчанию | Описание |
-|------------|-------------|----------|
-| `OLLAMA_HOST` | `http://ollama:11434` | Адрес Ollama |
-| `SANDBOX_HOST` | `http://lua-sandbox:8081` | Адрес Lua-sandbox |
-| `QDRANT_URL` | `http://qdrant:6333` | Адрес Qdrant |
-| `RAG_ENABLED` | `true` | Включить RAG |
-| `LOG_LEVEL` | `INFO` | Уровень логов |
-
----
-
-## Eval
+Интерактивная демонстрация пайплайна с отображением стадий:
 
 ```bash
-make eval        # публичная выборка (все задачи)
-make eval-quick  # только задачи 1 и 2
+pip install -m venv venv
+source venv/bin/activate
+pip install httpx rich
+python cli/demo.py                          # интерактивный режим
+python cli/demo.py "напиши bubble sort"     # одиночный запрос
 ```
+
+---
+
+## Оценка качества
+
+```bash
+pip install -m venv venv
+source venv/bin/activate
+
+pip install requests
+# Прогон публичных тестовых задач
+python eval/probe_agent.py
+
+# Прогон с кастомными примерами
+python eval/probe_agent.py --samples tests/public_samples.json --log eval/my_results.jsonl
+
+# Бенчмарк pass@N по результатам прогона
+python eval/run_eval.py
+```
+
+Тестовые задачи находятся в `tests/public_samples.json` (8 задач из публичной выборки).
+
+---
+
+## Переменные окружения
+
+| Переменная | Значение по умолчанию | Описание |
+|------------|----------------------|----------|
+| `MODEL_NAME` | из `model_config.yml` | имя модели в Ollama |
+| `OLLAMA_HOST` | `http://ollama:11434` | адрес Ollama |
+| `SANDBOX_HOST` | `http://lua-sandbox:8081` | адрес Lua-sandbox |
+| `QDRANT_URL` | `http://qdrant:6333` | адрес Qdrant |
+| `RAG_ENABLED` | `true` | включить RAG-поиск |
+| `LOG_LEVEL` | `INFO` | уровень логирования (`DEBUG`, `INFO`, `WARNING`) |
 
 ---
 
 ## Структура репозитория
 
 ```
-localscript/
-├── agent/
-│   ├── main.py              # FastAPI: POST /generate
-│   ├── agent_loop.py        # цикл генерации → валидация → ревью → исправление
-│   ├── review_agent.py      # LLM-ревьюер сгенерированного кода
-│   ├── llm_client.py        # Ollama client
-│   ├── code_parser.py       # извлечение кода из ответа LLM
-│   ├── config.py            # загрузка model_config.yml
-│   ├── model_config.yml     # единый конфиг модели и промптов
-│   ├── prompts/             # system prompt, few-shot, fix, review
-│   └── rag/
-│       ├── indexer.py       # индексация corpus в Qdrant
-│       ├── retriever.py     # HybridRetriever (dense + BM25 + RRF)
-│       ├── embedder.py      # BAAI/bge-small-en-v1.5
-│       ├── query_normaliser.py
-│       └── corpus/          # platform/, patterns/, stdlib/, examples/
-├── luasandbox/              # Java + LuaJ: /validate, /health
-├── cli/                     # Java CLI-клиент
+.
+├── agent/                  # FastAPI агент
+│   ├── main.py             # эндпоинты /generate и /agent_generate
+│   ├── agent_loop.py       # цикл: генерация → валидация → ревью → retry
+│   ├── clarification_agent.py  # уточняющие вопросы
+│   ├── review_agent.py     # LLM-ревью сгенерированного кода
+│   ├── session_store.py    # in-memory сессии с TTL
+│   ├── model_config.yml    # конфигурация модели и промпты
+│   └── rag/                # RAG: embedder, retriever, индексатор, корпус
+├── luasandbox/             # Java 21 + LuaJ sandbox (валидация и /execute)
+├── cli/
+│   └── demo.py             # интерактивный Demo CLI
+├── eval/                   # инструменты оценки качества
 ├── tests/
-│   ├── public_samples.json  # публичная выборка
-│   └── example_prompts.json
-├── docs/
-│   ├── LocalScript_Architecture.md
-│   └── localscript-openapi.yaml
-├── docker-compose.yml
-├── docker-compose.gpu.yml
-├── Makefile
-└── README.md
+│   └── public_samples.json # тестовые задачи
+├── ollama-bundled/         # Dockerfile для air-gapped сборки с моделью
+├── docker-compose.yml              # GPU, модель качается
+├── docker-compose.cpu.yml          # CPU, модель качается
+├── docker-compose.bundled.yml      # GPU, модель вшита
+└── docker-compose.bundled.cpu.yml  # CPU, модель вшита
 ```
 
 ---
 
-## Правила LowCode-платформы
+## Команда
 
-Скрипты выполняются в изолированной среде LuaJ 5.2:
-
-- Переменные платформы: `wf.vars.*`, `wf.initVariables.*`
-- Создание массива: `local arr = _utils.array.new()`
-- Пометить переменную как массив: `_utils.array.markAsArray(arr)`
-- Обязателен `return <result>` в конце
-- Запрещены: `os`, `io`, `loadfile`, `dofile`, `debug`, `require`
-- Разрешены: `math`, `string`, `table`, `pairs`, `ipairs`, `tonumber`, `tostring`, `type`, `pcall`, `error`
-- Нельзя использовать `//` (целочисленное деление) и побитовые операторы `&|~` — LuaJ runtime
-- Нельзя использовать JsonPath (`$.`-синтаксис) — только прямой доступ: `wf.vars.field`
+**"Команда А"**: Камила Булгакова, Никита Евтух, Богдан Козлов, Мария Никитина, Николай Дмитриев

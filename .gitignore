@@ -4,3 +4,4 @@ pycache
 .DS_Store
 # Lua-sandbox local Gradle JVM override (machine-specific)
 lua-sandbox/gradle.properties
+/luasandbox/.gradle/

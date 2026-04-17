@@ -6,7 +6,7 @@
     python eval/probe_agent.py
     python eval/probe_agent.py --url http://localhost:8080/generate
     python eval/probe_agent.py --log eval/my_probe.jsonl
-    python eval/probe_agent.py --samples tests/example_prompts.json
+    python eval/probe_agent.py --samples tests/public_samples.json
     python eval/probe_agent.py --dry-run          # показать промпты без вызова API
     python eval/probe_agent.py --delay 2.0        # пауза между запросами (сек)
 
@@ -36,7 +36,7 @@ import requests
 # ── Дефолтные значения ────────────────────────────────────────────────────────
 
 DEFAULT_URL     = "http://localhost:8080/generate"
-DEFAULT_SAMPLES = Path(__file__).parent.parent / "tests" / "example_prompts.json"
+DEFAULT_SAMPLES = Path(__file__).parent.parent / "tests" / "public_samples.json"
 DEFAULT_LOG     = Path(__file__).parent / "probe_log.jsonl"
 DEFAULT_TIMEOUT = 120   # секунд
 
@@ -44,7 +44,7 @@ DEFAULT_TIMEOUT = 120   # секунд
 
 def load_samples(path: Path) -> list[dict]:
     """
-    Загружает example_prompts.json.
+    Загружает public_samples.json.
     Контекст сэмпла сериализуется и дописывается к тексту промпта —
     точно так же, как это делает run_eval.py при построении сообщений.
     """
@@ -175,7 +175,7 @@ def main():
     )
     parser.add_argument(
         "--samples", default=str(DEFAULT_SAMPLES),
-        help=f"Путь к example_prompts.json (default: {DEFAULT_SAMPLES})",
+        help=f"Путь к public_samples.json (default: {DEFAULT_SAMPLES})",
     )
     parser.add_argument(
         "--log", default=str(DEFAULT_LOG),

@@ -6,8 +6,7 @@ pydantic==2.7.0
 
 cachetools>=5.3.0
 
-# RAG dependencies (only needed when RAG_ENABLED=true)
-# fastembed uses ONNX Runtime (~50 MB) instead of PyTorch (~1.5 GB with CUDA)
+
 qdrant-client>=1.9.0
 fastembed>=0.4.0
 tree-sitter>=0.23.0

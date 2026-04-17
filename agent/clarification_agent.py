@@ -39,7 +39,6 @@ def _parse_clarification_response(raw: str) -> "ClarificationResult":
     """
     clear_m = _CLEAR_RE.search(raw)
     question_m = _QUESTION_RE.search(raw)
-
     if question_m and (not clear_m or question_m.start() < clear_m.start()):
         question = question_m.group(1).strip()
         logger.info("ClarificationAgent: QUESTION — %s", question[:200])
